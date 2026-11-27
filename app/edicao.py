@@ -35,8 +35,10 @@ _FONTE_CAPA = Campo("capa_fonte", "capa_fonte", "texto", "Fonte da capa", tamanh
 _ESTANTE = Campo("estante", "estante_id", "referencia", "Estante", tabela_ref="estante")
 _EDITORA = Campo("editora", "editora_id", "referencia", "Editora", tabela_ref="editora")
 _ENCADERNACAO = Campo("encadernacao", "encadernacao", "texto", "Encadernação")
-_ISBN10 = Campo("isbn10", "isbn10", "texto", "ISBN-10", tamanho=20)
-_ISBN13 = Campo("isbn13", "isbn13", "texto", "ISBN-13", tamanho=20)
+# Tamanhos iguais aos das colunas (isbn10 varchar(10), isbn13 varchar(17)). O ISBN-10 é
+# gravado só com dígitos (e X final), como no acervo; hífens e espaços são retirados.
+_ISBN10 = Campo("isbn10", "isbn10", "texto", "ISBN-10", tamanho=10)
+_ISBN13 = Campo("isbn13", "isbn13", "texto", "ISBN-13", tamanho=17)
 _CLUBE = Campo("clube_do_livro", "clube_do_livro", "texto", "Clube do Livro")
 _PAGINAS = Campo("paginas", "paginas", "inteiro", "Páginas", faixa=(0, 100000))
 # Exemplar autografado: vale para todos os tipos (ver db/migracoes/021_autografado.sql).
@@ -219,6 +221,12 @@ def _converter(campo, bruto):
         if campo.obrigatorio:
             raise ValueError("preencha este campo")
         return None
+
+    if campo.chave == "isbn10":
+        bruto = re.sub(r"[\s-]", "", bruto).upper()
+        if not re.fullmatch(r"[0-9]{9}[0-9X]", bruto):
+            raise ValueError("use 10 dígitos (o último pode ser X), com ou sem hífens")
+        return bruto
 
     if campo.tipo in ("texto", "longo", "referencia"):
         if len(bruto) > campo.tamanho:

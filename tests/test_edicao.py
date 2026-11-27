@@ -741,6 +741,25 @@ class NovoItemTest(unittest.TestCase):
         self.assertIn('value="Livro novo de teste"', html)
         self.assertFalse(self.existe("livro", "T9997"))
 
+    def test_isbn10_com_hifens_e_gravado_so_com_digitos(self):
+        resposta = self.cliente.post("/livros/novo", data=self.formulario(isbn10="0-306-40615-2"))
+        self.assertEqual(resposta.status_code, 302)
+        with psycopg.connect(URL) as conexao:
+            isbn10 = conexao.execute("SELECT isbn10 FROM livro WHERE codigo = 'T9997'").fetchone()[0]
+        self.assertEqual(isbn10, "0306406152")
+
+    def test_isbn10_invalido_mostra_mensagem_e_nao_cria(self):
+        resposta = self.cliente.post("/livros/novo", data=self.formulario(isbn10="978-0306406157"))
+        self.assertEqual(resposta.status_code, 400)
+        self.assertIn("ISBN-10: use 10 dígitos", resposta.get_data(as_text=True))
+        self.assertFalse(self.existe("livro", "T9997"))
+
+    def test_isbn13_longo_demais_mostra_mensagem_e_nao_cria(self):
+        resposta = self.cliente.post("/livros/novo", data=self.formulario(isbn13="978-85-359-2974-4-0"))
+        self.assertEqual(resposta.status_code, 400)
+        self.assertIn("ISBN-13: use no máximo 17 caracteres", resposta.get_data(as_text=True))
+        self.assertFalse(self.existe("livro", "T9997"))
+
     def test_isbn_de_outro_item_nao_cria(self):
         # ISBN já usado por um livro do catálogo (L0033).
         resposta = self.cliente.post("/livros/novo", data=self.formulario(isbn13="978-8535929881"))
