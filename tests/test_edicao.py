@@ -837,7 +837,7 @@ class NovoItemTest(unittest.TestCase):
 
 
 class ExcluirItemTest(unittest.TestCase):
-    """Exclusão lógica: o item some do site e o registro continua no banco."""
+    """Exclusão de verdade: o registro é apagado do banco e o item some do site."""
 
     @classmethod
     def setUpClass(cls):
@@ -865,19 +865,19 @@ class ExcluirItemTest(unittest.TestCase):
         html = self.cliente.get(url).get_data(as_text=True)
         return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
 
-    def excluido_no_banco(self):
+    def existe_no_banco(self):
         with psycopg.connect(URL) as conexao:
-            return conexao.execute("SELECT excluido FROM livro WHERE codigo = 'T9996'").fetchone()
+            return conexao.execute("SELECT count(*) FROM livro WHERE codigo = 'T9996'").fetchone()
 
     def test_item_aparece_antes_de_excluir(self):
         html = self.cliente.get("/livros?q=Livro+sumido").get_data(as_text=True)
         self.assertIn('data-codigo="T9996"', html)
 
-    def test_excluir_marca_sem_apagar(self):
+    def test_excluir_apaga_o_registro(self):
         token = self.token_da_pagina("/livros/T9996/editar")
         resposta = self.cliente.post("/livros/T9996/excluir", data={"csrf": token})
         self.assertEqual(resposta.status_code, 302)
-        self.assertEqual(self.excluido_no_banco(), (True,))
+        self.assertEqual(self.existe_no_banco(), (0,))
 
     def test_item_excluido_some_da_lista_e_da_busca(self):
         token = self.token_da_pagina("/livros/T9996/editar")
@@ -901,18 +901,18 @@ class ExcluirItemTest(unittest.TestCase):
         self.assertEqual(self.cliente.post("/livros/T9996/editar", data=dados).status_code, 404)
         with psycopg.connect(URL) as conexao:
             titulo = conexao.execute("SELECT titulo FROM livro WHERE codigo = 'T9996'").fetchone()
-        self.assertEqual(titulo, ("Livro sumido de teste",))
+        self.assertIsNone(titulo)  # o registro foi apagado, então a edição não tem o que alterar
 
     def test_excluir_exige_login(self):
         sem_login = criar_app().test_client()
         resposta = sem_login.post("/livros/T9996/excluir", data={"csrf": "x"})
         self.assertEqual(resposta.status_code, 302)
-        self.assertEqual(self.excluido_no_banco(), (False,))
+        self.assertEqual(self.existe_no_banco(), (1,))
 
     def test_excluir_exige_csrf(self):
         resposta = self.cliente.post("/livros/T9996/excluir", data={"csrf": "errado"})
         self.assertEqual(resposta.status_code, 400)
-        self.assertEqual(self.excluido_no_banco(), (False,))
+        self.assertEqual(self.existe_no_banco(), (1,))
 
     def test_excluir_item_inexistente_da_404(self):
         token = self.token_da_pagina("/livros/T9996/editar")

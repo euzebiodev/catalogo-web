@@ -334,10 +334,13 @@ def salvar(app, tipo, codigo, valores):
 
 
 def excluir(app, tipo, codigo):
-    """Exclusão lógica: marca o item como excluído, sem apagar o registro. False se não existe ou já está excluído."""
+    """Exclusão de verdade: apaga o registro do item (autores, gêneros e extras saem junto, por ON DELETE CASCADE).
+
+    False se o item não existe ou já está excluído.
+    """
     with app.extensions["db_pool_escrita"].connection() as conn:
         cursor = conn.execute(
-            f"UPDATE {CAMPOS[tipo]['tabela']} SET excluido = true WHERE codigo = %s AND NOT excluido",
+            f"DELETE FROM {CAMPOS[tipo]['tabela']} WHERE codigo = %s AND NOT excluido",
             (codigo,),
         )
         return cursor.rowcount == 1
