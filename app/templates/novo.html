@@ -28,7 +28,14 @@
         <p class="detalhe-fonte">Escolha fotos da capa, da contracapa ou da lombada. No celular abre a câmera ou a galeria. A busca lê a foto e procura o livro na Amazon, no Google Books e na Open Library.</p>
       </div>
       <div class="busca-foto-acoes">
-        <input type="file" id="fotos-livro" accept="image/*" multiple>
+        <label class="botao-foto-label">
+          <span>Tirar foto</span>
+          <input type="file" class="entrada-foto campo-oculto" accept="image/*" capture="environment">
+        </label>
+        <label class="botao-foto-label">
+          <span>Escolher da galeria</span>
+          <input type="file" class="entrada-foto campo-oculto" accept="image/*" multiple>
+        </label>
         <button type="button" class="secondary-button" id="botao-identificar" data-url="{{ url_for('catalogo.identificar_novo', tipo=tipo) }}">Buscar pela foto</button>
       </div>
       <p class="copy-status" id="busca-status" role="status" aria-live="polite"></p>
@@ -86,13 +93,18 @@
     // Busca do livro pela foto: preenche o formulário com o que for escolhido.
     const botao = document.getElementById("botao-identificar");
     if (botao) {
-      const fotos = document.getElementById("fotos-livro");
+      const entradas = Array.from(document.querySelectorAll(".entrada-foto"));
+      const fotosEscolhidas = () => entradas.flatMap((entrada) => Array.from(entrada.files));
+      entradas.forEach((entrada) => entrada.addEventListener("change", () => {
+        const total = fotosEscolhidas().length;
+        status.textContent = total ? `${total} foto(s) escolhida(s). Clique em "Buscar pela foto".` : "";
+      }));
       const status = document.getElementById("busca-status");
       const lista = document.getElementById("candidatos");
       const formulario = botao.closest("form");
       const campos = {
         titulo: "titulo", autores: "autores", editora: "editora", ano_publicacao: "ano_publicacao",
-        paginas: "paginas", isbn10: "isbn10", isbn13: "isbn13", lingua: "idioma"
+        paginas: "paginas", isbn10: "isbn10", isbn13: "isbn13", lingua: "idioma", sinopse: "sinopse"
       };
 
       function preencher(item) {
@@ -142,13 +154,14 @@
       }
 
       botao.addEventListener("click", async () => {
-        if (!fotos.files.length) {
+        const fotos = fotosEscolhidas();
+        if (!fotos.length) {
           status.textContent = "Escolha pelo menos uma foto.";
           return;
         }
         const dados = new FormData();
         dados.append("csrf", formulario.elements.csrf.value);
-        Array.from(fotos.files).slice(0, 4).forEach((arquivo) => dados.append("fotos", arquivo));
+        fotos.slice(0, 4).forEach((arquivo) => dados.append("fotos", arquivo));
         botao.disabled = true;
         status.textContent = "Lendo a foto e procurando o livro… isso pode levar até um minuto.";
         lista.replaceChildren();

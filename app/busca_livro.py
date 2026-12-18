@@ -9,6 +9,7 @@ Tudo usa urllib da biblioteca padrão. Sem chave da DeepSeek, a busca por foto f
 
 import base64
 import json
+import os
 import re
 import urllib.error
 import urllib.parse
@@ -148,6 +149,7 @@ def _candidato(fonte, **campos):
         "isbn13": None,
         "idioma": None,
         "capa_url": None,
+        "sinopse": None,
         "link": None,
     }
     base.update(campos)
@@ -166,9 +168,11 @@ def buscar_google_books(titulo=None, autor=None, isbn=None):
         consulta = "+".join(partes)
     if not consulta:
         return []
-    url = "https://www.googleapis.com/books/v1/volumes?" + urllib.parse.urlencode(
-        {"q": consulta, "maxResults": 5, "printType": "books"}
-    )
+    parametros = {"q": consulta, "maxResults": 5, "printType": "books"}
+    chave = os.environ.get("GOOGLE_BOOKS_API_KEY")
+    if chave:
+        parametros["key"] = chave  # sem chave, a API usa uma cota compartilhada e costuma dar erro 429
+    url = "https://www.googleapis.com/books/v1/volumes?" + urllib.parse.urlencode(parametros)
     try:
         dados = json.loads(_ler(_pedido(url)))
     except (urllib.error.URLError, OSError, json.JSONDecodeError):
@@ -191,13 +195,17 @@ def buscar_google_books(titulo=None, autor=None, isbn=None):
             isbn13=ids.get("ISBN_13"),
             idioma=_texto_ou_none(info.get("language")),
             capa_url=capa.replace("http://", "https://") if capa else None,
+            sinopse=_texto_ou_none(info.get("description")),
             link=info.get("infoLink"),
         ))
     return resultados
 
 
 def buscar_open_library(titulo=None, autor=None, isbn=None):
-    parametros = {"limit": 5}
+    parametros = {
+        "limit": 5,
+        "fields": "key,title,author_name,publisher,first_publish_year,isbn,cover_i,number_of_pages_median",
+    }
     if isbn:
         parametros["isbn"] = isbn
     else:
@@ -270,14 +278,116 @@ def buscar_amazon(titulo=None, autor=None, isbn=None):
     return resultados
 
 
+def isbn13_de(isbn10):
+    """Converte ISBN-10 em ISBN-13 (prefixo 978 e dígito verificador novo)."""
+    if not isbn10 or len(isbn10) != 10 or not isbn10[:9].isdigit():
+        return None
+    base = "978" + isbn10[:9]
+    soma = sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(base))
+    return base + str((10 - soma % 10) % 10)
+
+
+def isbn10_de(isbn13):
+    """Converte ISBN-13 começando em 978 em ISBN-10 (sem o prefixo 978, com dígito verificador novo)."""
+    if not isbn13 or len(isbn13) != 13 or not isbn13.isdigit() or not isbn13.startswith("978"):
+        return None
+    base = isbn13[3:12]
+    soma = sum((10 - i) * int(d) for i, d in enumerate(base))
+    resto = (11 - soma % 11) % 11
+    return base + ("X" if resto == 10 else str(resto))
+
+
+def _texto_html(trecho):
+    sem_tags = re.sub(r"<script.*?</script>|<style.*?</style>|<[^>]+>", " ", trecho, flags=re.S)
+    return re.sub(r"\s+", " ", unescape(sem_tags)).strip()
+
+
+def _maior_imagem(json_html):
+    """Escolhe a maior imagem do atributo data-a-dynamic-image da Amazon (mapa URL -> [largura, altura])."""
+    try:
+        mapa = json.loads(unescape(json_html))
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not mapa:
+        return None
+    url = max(mapa, key=lambda u: mapa[u][0] * mapa[u][1])
+    return url if urllib.parse.urlparse(url).hostname in HOSTS_DE_CAPA else None
+
+
+def ler_pagina_amazon(isbn10):
+    """Lê a página do livro na Amazon Brasil (ASIN = ISBN-10): título, autores, sinopse, ISBN, editora, páginas, capa."""
+    if not isbn10:
+        return None
+    try:
+        html = _ler(_pedido(f"https://www.amazon.com.br/dp/{isbn10}")).decode("utf-8", errors="replace")
+    except (urllib.error.URLError, OSError):
+        return None
+
+    titulo = re.search(r'id="productTitle"[^>]*>(.*?)</span>', html, re.S)
+    if not titulo:
+        return None  # página bloqueada ou sem o produto
+
+    autores = []
+    bloco_autores = re.search(r'class="author notFaded"[^>]*>(.*?)(?:</span>\s*</span>|</div>)', html, re.S)
+    if bloco_autores:
+        texto = _texto_html(bloco_autores.group(1))
+        autores = [nome.strip() for nome, papel in re.findall(r"([^,()]+?)\s*\((Autor|Autora|Autores)\)", texto)]
+
+    descricao = re.search(r'id="bookDescription_feature_div".*?<div[^>]*>(.*?)</div>\s*</div>', html, re.S)
+    sinopse = _texto_html(descricao.group(1))[:2000] if descricao else None
+
+    imagem = re.search(r'id="landingImage"[^>]*data-a-dynamic-image="([^"]+)"', html)
+    capa = _maior_imagem(imagem.group(1)) if imagem else None
+
+    detalhes = _texto_html(html)
+    isbn13 = re.search(r"ISBN-13\s*(97[89][0-9-]{10,14})", detalhes)
+    isbn10_lido = re.search(r"ISBN-10\s*([0-9]{9}[0-9X])\b", detalhes)
+    editora = re.search(r"Editora\s+([^\d|•·]{2,80}?)\s{0,1}(?=\s[A-Z][a-z]+\s|$|Idioma|Número|Dimensões|ISBN)", detalhes)
+    paginas = re.search(r"Número de páginas\s+(\d{1,5})", detalhes)
+    idioma = re.search(r"Idioma\s+([A-Za-zÀ-ÿ]+)", detalhes)
+
+    isbn10_final = isbn10_lido.group(1) if isbn10_lido else isbn10
+    isbn13_final = _so_digitos(isbn13.group(1)) if isbn13 else isbn13_de(isbn10_final)
+    return _candidato(
+        "Amazon",
+        titulo=_texto_ou_none(_texto_html(titulo.group(1))),
+        autores=", ".join(autores) or None,
+        editora=_texto_ou_none(editora.group(1)) if editora else None,
+        paginas=int(paginas.group(1)) if paginas else None,
+        isbn10=isbn10_final,
+        isbn13=isbn13_final,
+        idioma=_texto_ou_none(idioma.group(1)) if idioma else None,
+        capa_url=capa,
+        sinopse=sinopse,
+        link=f"https://www.amazon.com.br/dp/{isbn10}",
+    )
+
+
 def buscar_fontes(dados):
-    """Consulta as fontes com os dados lidos da foto e junta os resultados sem repetir o mesmo livro."""
+    """Consulta as fontes com os dados lidos da foto e junta os resultados sem repetir o mesmo livro.
+
+    A página da Amazon é a fonte mais completa (sinopse, ISBN-13, editora, páginas, capa em alta),
+    então ela vem primeiro. Ela é aberta pelo ISBN-10 (ou pelo ISBN-13 convertido), e os
+    primeiros resultados da busca por título também são abertos.
+    """
     titulo = dados.get("titulo")
     autor = dados.get("autor")
     isbn = dados.get("isbn13") or dados.get("isbn10")
 
     encontrados = []
-    for consulta in (buscar_amazon, buscar_google_books, buscar_open_library):
+    detalhados = []
+    isbn10 = dados.get("isbn10") or isbn10_de(dados.get("isbn13") or "")
+    buscas_amazon = buscar_amazon(titulo=titulo, autor=autor, isbn=isbn)
+    alvos = ([isbn10] if isbn10 else []) + [c["isbn10"] for c in buscas_amazon if c.get("isbn10")]
+    for alvo in dict.fromkeys(alvos).keys():
+        if len(detalhados) >= 2:
+            break
+        pagina = ler_pagina_amazon(alvo)
+        if pagina:
+            detalhados.append(pagina)
+    encontrados.extend(detalhados)
+    encontrados.extend(buscas_amazon)
+    for consulta in (buscar_google_books, buscar_open_library):
         encontrados.extend(consulta(titulo=titulo, autor=autor, isbn=isbn))
 
     vistos = set()

@@ -1151,3 +1151,29 @@ ul.aviso {
     max-height: calc(100dvh - 24px);
   }
 }
+
+/* Busca por foto no cadastro de livro: botões de câmera e galeria. */
+.busca-foto {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+.busca-foto-acoes {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.botao-foto-label {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #b9c8c4;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 0 12px;
+}

@@ -136,6 +136,7 @@ class FontesTest(unittest.TestCase):
     def test_buscar_fontes_remove_repetidos_pelo_isbn(self):
         mesmo = {"isbn13": "9788535902770", "isbn10": None, "titulo": "A"}
         with mock.patch.object(busca_livro, "buscar_amazon", return_value=[dict(mesmo, fonte="Amazon")]), \
+             mock.patch.object(busca_livro, "ler_pagina_amazon", return_value=None), \
              mock.patch.object(busca_livro, "buscar_google_books", return_value=[dict(mesmo, fonte="Google")]), \
              mock.patch.object(busca_livro, "buscar_open_library", return_value=[]):
             resultados = busca_livro.buscar_fontes({"titulo": "A", "isbn13": "9788535902770"})
