@@ -25,7 +25,7 @@
     <section class="busca-foto" id="busca-foto">
       <div>
         <strong>Cadastrar pela foto</strong>
-        <p class="detalhe-fonte">Escolha fotos da capa, da contracapa ou da lombada. No celular abre a câmera ou a galeria. A busca lê a foto e procura o livro na Amazon, no Google Books e na Open Library.</p>
+        <p class="detalhe-fonte">Escolha fotos da capa, da contracapa ou da lombada. No celular abre a câmera ou a galeria. A busca lê a foto, pesquisa o livro na web e preenche os dados. Você só escolhe a capa.</p>
       </div>
       <div class="busca-foto-acoes">
         <label class="botao-foto-label">
@@ -39,6 +39,7 @@
         <button type="button" class="secondary-button" id="botao-identificar" data-url="{{ url_for('catalogo.identificar_novo', tipo=tipo) }}">Buscar pela foto</button>
       </div>
       <p class="copy-status" id="busca-status" role="status" aria-live="polite"></p>
+      <p class="detalhe-fonte">Escolha a capa:</p>
       <ul class="candidatos" id="candidatos"></ul>
     </section>
     {% endif %}
@@ -90,139 +91,40 @@
 {% block fim %}
 <script>
   (() => {
-    // Busca do livro pela foto: preenche o formulário com o que for escolhido.
-    const botao = document.getElementById("botao-identificar");
-    if (botao) {
-      const entradas = Array.from(document.querySelectorAll(".entrada-foto"));
-      const fotosEscolhidas = () => entradas.flatMap((entrada) => Array.from(entrada.files));
-      entradas.forEach((entrada) => entrada.addEventListener("change", () => {
-        const total = fotosEscolhidas().length;
-        status.textContent = total ? `${total} foto(s) escolhida(s). Clique em "Buscar pela foto".` : "";
-      }));
-      const status = document.getElementById("busca-status");
-      const lista = document.getElementById("candidatos");
-      const formulario = botao.closest("form");
-      const campos = {
-        titulo: "titulo", autores: "autores", editora: "editora", ano_publicacao: "ano_publicacao",
-        paginas: "paginas", isbn10: "isbn10", isbn13: "isbn13", lingua: "idioma", sinopse: "sinopse"
-      };
-
-      function preencher(item) {
-        // Os campos do formulário têm nomes diferentes dos da busca (idioma -> lingua).
-        Object.entries(campos).forEach(([campo, chaveBusca]) => {
-          const valor = item[chaveBusca];
-          const elemento = formulario.elements[campo];
-          if (valor && elemento) elemento.value = valor;
-        });
-        document.getElementById("campo-capa-url").value = item.capa_url || "";
-        document.getElementById("campo-capa-fonte").value = item.fonte || "";
-        const campoCapa = document.getElementById("campo-capa");
-        const primeiraFoto = fotosEscolhidas()[0];
-        // Sem capa da internet, a foto da capa (se a DeepSeek identificou uma) vira a capa do livro.
-        if (!item.capa_url && item.capa_eh_foto && primeiraFoto && campoCapa && !campoCapa.files.length) {
-          const transferencia = new DataTransfer();
-          transferencia.items.add(primeiraFoto);
-          campoCapa.files = transferencia.files;
-          campoCapa.dispatchEvent(new Event("change"));
-        }
-        const previa = document.getElementById("previa-capa");
-        const semCapa = document.getElementById("previa-capa-vazia");
-        if (item.capa_url && previa) {
-          previa.src = item.capa_url;
-          previa.style.display = "block";
-          if (semCapa) semCapa.style.display = "none";
-        }
-        status.textContent = item.capa_url
-          ? "Dados preenchidos. A capa da internet será usada se você não escolher uma foto da capa."
-          : "Dados preenchidos. Este resultado não trouxe capa.";
-      }
-
-      function linhaDoCandidato(item) {
-        const li = document.createElement("li");
-        li.className = "candidato";
-        if (item.capa_url) {
-          const img = document.createElement("img");
-          img.src = item.capa_url;
-          img.alt = "Capa encontrada";
-          li.appendChild(img);
-        }
-        const texto = document.createElement("div");
-        const titulo = document.createElement("strong");
-        titulo.textContent = item.titulo || "(sem título)";
-        const detalhes = document.createElement("span");
-        detalhes.textContent = [item.autores, item.editora, item.ano_publicacao, item.isbn13 || item.isbn10, item.fonte]
-          .filter(Boolean).join(" · ");
-        const usar = document.createElement("button");
-        usar.type = "button";
-        usar.className = "secondary-button";
-        usar.textContent = "Usar estes dados";
-        usar.addEventListener("click", () => preencher(item));
-        texto.append(titulo, detalhes, usar);
-        li.appendChild(texto);
-        return li;
-      }
-
-      botao.addEventListener("click", async () => {
-        const fotos = fotosEscolhidas();
-        if (!fotos.length) {
-          status.textContent = "Escolha pelo menos uma foto.";
-          return;
-        }
-        const dados = new FormData();
-        dados.append("csrf", formulario.elements.csrf.value);
-        fotos.slice(0, 4).forEach((arquivo) => dados.append("fotos", arquivo));
-        botao.disabled = true;
-        status.textContent = "Lendo a foto e procurando o livro… isso pode levar até um minuto.";
-        lista.replaceChildren();
-        try {
-          const resposta = await fetch(botao.dataset.url, { method: "POST", body: dados });
-          const resultado = await resposta.json();
-          if (!resposta.ok) {
-            status.textContent = resultado.erro || "Não foi possível fazer a busca.";
-            return;
-          }
-          const lidos = resultado.lidos || {};
-          const itens = [];
-          if (lidos.titulo) {
-            // Dados da foto completados pela DeepSeek com a pesquisa na web: primeiro da lista.
-            itens.push({
-              fonte: "Foto + pesquisa", titulo: lidos.titulo, autores: lidos.autor, editora: lidos.editora,
-              ano_publicacao: lidos.ano_publicacao, paginas: lidos.paginas, isbn10: lidos.isbn10,
-              isbn13: lidos.isbn13, idioma: lidos.idioma, sinopse: lidos.sinopse, capa_url: lidos.capa_url,
-              capa_eh_foto: lidos.capa_eh_foto
-            });
-          }
-          itens.push(...resultado.candidatos);
-          if (!itens.length) {
-            status.textContent = "Nenhum livro encontrado. Tente outra foto, com o título visível.";
-            return;
-          }
-          status.textContent = `${itens.length} resultado(s). Escolha o correto.` +
-            (resultado.aviso ? ` Aviso: ${resultado.aviso}` : "");
-          itens.forEach((item) => lista.appendChild(linhaDoCandidato(item)));
-        } catch (erro) {
-          status.textContent = "Falha de rede ao buscar. Tente de novo.";
-        } finally {
-          botao.disabled = false;
-        }
-      });
-    }
-
     const area = document.getElementById("zona-capa");
     const campo = document.getElementById("campo-capa");
+    const campoUrl = document.getElementById("campo-capa-url");
+    const campoFonte = document.getElementById("campo-capa-fonte");
     const previa = document.getElementById("previa-capa");
     const semCapa = document.getElementById("previa-capa-vazia");
     if (!area || !campo) return;
 
-    // Mostra a imagem escolhida antes de salvar; o arquivo só é gravado ao cadastrar.
-    function mostrar(arquivo) {
-      if (!arquivo || !arquivo.type.startsWith("image/")) return;
+    function mostrarPrevia(src) {
+      previa.src = src;
+      previa.style.display = "block";
+      if (semCapa) semCapa.style.display = "none";
+    }
+
+    function ocultarPrevia() {
+      previa.removeAttribute("src");
+      previa.style.display = "none";
+      if (semCapa) semCapa.style.display = "";
+    }
+
+    // Usa um arquivo como capa; o arquivo só é gravado ao cadastrar.
+    function usarArquivo(arquivo) {
       const transferencia = new DataTransfer();
       transferencia.items.add(arquivo);
       campo.files = transferencia.files;
-      previa.src = URL.createObjectURL(arquivo);
-      previa.style.display = "block";
-      if (semCapa) semCapa.style.display = "none";
+      campoUrl.value = "";
+      campoFonte.value = "";
+      mostrarPrevia(URL.createObjectURL(arquivo));
+    }
+
+    // Arquivo escolhido à mão, colado ou arrastado: só imagens.
+    function mostrar(arquivo) {
+      if (!arquivo || !arquivo.type.startsWith("image/")) return;
+      usarArquivo(arquivo);
     }
 
     campo.addEventListener("change", () => {
@@ -258,6 +160,132 @@
       e.preventDefault();
       area.classList.remove("arrastando");
       mostrar(e.dataTransfer.files[0]);
+    });
+
+    // Busca do livro pela foto: preenche todos os dados e deixa só a escolha da capa.
+    const botao = document.getElementById("botao-identificar");
+    if (!botao) return;
+
+    const entradas = Array.from(document.querySelectorAll(".entrada-foto"));
+    const fotosEscolhidas = () => entradas.flatMap((entrada) => Array.from(entrada.files));
+    const status = document.getElementById("busca-status");
+    const lista = document.getElementById("candidatos");
+    const formulario = botao.closest("form");
+    // Campo do formulário -> campo do JSON da busca (o formulário usa "autores" e "lingua").
+    const campos = {
+      titulo: "titulo", autores: "autor", editora: "editora", ano_publicacao: "ano_publicacao",
+      paginas: "paginas", isbn10: "isbn10", isbn13: "isbn13", lingua: "idioma", sinopse: "sinopse"
+    };
+
+    entradas.forEach((entrada) => entrada.addEventListener("change", () => {
+      const total = fotosEscolhidas().length;
+      status.textContent = total ? `${total} foto(s) escolhida(s). Clique em "Buscar pela foto".` : "";
+    }));
+
+    function preencherCampos(dados) {
+      Object.entries(campos).forEach(([campoForm, chave]) => {
+        const valor = dados[chave];
+        const elemento = formulario.elements[campoForm];
+        if (valor && elemento) elemento.value = valor;
+      });
+    }
+
+    function escolherCapa(opcao) {
+      if (opcao.arquivo) {
+        usarArquivo(opcao.arquivo);
+      } else if (opcao.url) {
+        campo.value = "";
+        campoUrl.value = opcao.url;
+        campoFonte.value = opcao.fonte || "";
+        mostrarPrevia(opcao.url);
+      } else {
+        campo.value = "";
+        campoUrl.value = "";
+        campoFonte.value = "";
+        ocultarPrevia();
+      }
+    }
+
+    // Opções de capa: as fotos enviadas, a capa da pesquisa, as capas encontradas e "sem capa".
+    function opcoesDeCapa(dados, candidatos, fotos) {
+      const opcoes = fotos.map((arquivo, i) => ({ rotulo: `Foto ${i + 1}`, arquivo }));
+      const urls = new Set();
+      const adicionarUrl = (url, fonte) => {
+        if (!url || urls.has(url)) return;
+        urls.add(url);
+        opcoes.push({ rotulo: fonte, url, fonte });
+      };
+      adicionarUrl(dados.capa_url, "Capa da pesquisa");
+      candidatos.forEach((c) => adicionarUrl(c.capa_url, c.fonte));
+      opcoes.push({ rotulo: "Sem capa" });
+      return opcoes;
+    }
+
+    function mostrarOpcoes(opcoes, padrao) {
+      lista.replaceChildren();
+      opcoes.forEach((opcao) => {
+        const li = document.createElement("li");
+        li.className = "candidato";
+        if (opcao.arquivo || opcao.url) {
+          const img = document.createElement("img");
+          img.alt = opcao.rotulo;
+          img.src = opcao.url || URL.createObjectURL(opcao.arquivo);
+          li.appendChild(img);
+        }
+        const rotulo = document.createElement("label");
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "capa-escolhida";
+        radio.checked = opcao === padrao;
+        radio.addEventListener("change", () => escolherCapa(opcao));
+        rotulo.append(radio, " ", opcao.rotulo);
+        li.appendChild(rotulo);
+        lista.appendChild(li);
+      });
+    }
+
+    botao.addEventListener("click", async () => {
+      const fotos = fotosEscolhidas().slice(0, 4);
+      if (!fotos.length) {
+        status.textContent = "Escolha pelo menos uma foto.";
+        return;
+      }
+      const dados = new FormData();
+      dados.append("csrf", formulario.elements.csrf.value);
+      fotos.forEach((arquivo) => dados.append("fotos", arquivo));
+      botao.disabled = true;
+      status.textContent = "Lendo a foto e pesquisando o livro… isso pode levar até um minuto.";
+      lista.replaceChildren();
+      try {
+        const resposta = await fetch(botao.dataset.url, { method: "POST", body: dados });
+        const resultado = await resposta.json();
+        if (!resposta.ok) {
+          status.textContent = resultado.erro || "Não foi possível fazer a busca.";
+          return;
+        }
+        const lido = resultado.lidos || {};
+        if (!lido.titulo) {
+          status.textContent = "Não consegui identificar o livro. Tente outra foto, com o título visível.";
+          return;
+        }
+        preencherCampos(lido);
+
+        const opcoes = opcoesDeCapa(lido, resultado.candidatos || [], fotos);
+        // Capa padrão: a da pesquisa; sem ela, a foto da capa se a DeepSeek a identificou; senão, sem capa.
+        const padrao =
+          opcoes.find((o) => o.fonte && o.url === lido.capa_url) ||
+          (lido.capa_eh_foto ? opcoes.find((o) => o.arquivo) : null) ||
+          opcoes[opcoes.length - 1];
+        mostrarOpcoes(opcoes, padrao);
+        escolherCapa(padrao);
+
+        status.textContent = "Dados preenchidos. Escolha a capa abaixo." +
+          (resultado.aviso ? ` Aviso: ${resultado.aviso}` : "");
+      } catch (erro) {
+        status.textContent = "Falha de rede ao buscar. Tente de novo.";
+      } finally {
+        botao.disabled = false;
+      }
     });
   })();
 </script>
