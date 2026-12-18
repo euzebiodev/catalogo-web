@@ -224,6 +224,14 @@ def pesquisar_na_web(chave_api, lido):
     return encontrado, links
 
 
+def _capa_permitida(url):
+    """True se o endereço é HTTPS de um host de capa conhecido."""
+    if not isinstance(url, str):
+        return False
+    partes = urllib.parse.urlparse(url)
+    return partes.scheme == "https" and partes.hostname in HOSTS_DE_CAPA
+
+
 def _isbn_valido(valor, tamanho):
     numero = _so_digitos(valor)
     return numero if numero and len(numero) == tamanho else None
@@ -234,6 +242,9 @@ def completar_com_pesquisa(lido, encontrado):
     completo = dict(lido)
     for campo in ("autor", "editora", "ano_publicacao", "paginas", "idioma", "sinopse", "capa_url"):
         valor = encontrado.get(campo)
+        if campo == "capa_url" and not _capa_permitida(valor):
+            # A DeepSeek pode devolver um endereço de site que não é de capa. Só usamos os hosts permitidos.
+            continue
         if completo.get(campo) is None and valor not in (None, ""):
             completo[campo] = valor
     if completo.get("isbn13") is None:

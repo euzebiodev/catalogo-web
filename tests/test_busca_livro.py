@@ -195,6 +195,13 @@ class FontesTest(unittest.TestCase):
         self.assertEqual(completo["sinopse"], "da foto")  # o que a foto já trouxe fica
         self.assertTrue(completo["capa_eh_foto"])
 
+    def test_capa_de_host_nao_permitido_e_descartada(self):
+        # Um endereço fora da lista de capas não pode virar capa: o download seria recusado na hora de gravar.
+        completo = busca_livro.completar_com_pesquisa(
+            {"titulo": "X"}, {"capa_url": "https://leitura.com.br/capa.jpg"}
+        )
+        self.assertIsNone(completo.get("capa_url"))
+
     def test_pesquisa_sem_json_vira_erro_amigavel(self):
         resposta = {"choices": [{"message": {"content": "não achei nada"}}]}
         with mock.patch.object(busca_livro, "_ler", return_value=json.dumps(resposta).encode()):

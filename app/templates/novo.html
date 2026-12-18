@@ -221,24 +221,39 @@
       return opcoes;
     }
 
+    // Cada opção é uma miniatura; a capa escolhida ganha uma marca de seleção no canto superior esquerdo.
     function mostrarOpcoes(opcoes, padrao) {
       lista.replaceChildren();
       opcoes.forEach((opcao) => {
         const li = document.createElement("li");
-        li.className = "candidato";
-        if (opcao.arquivo || opcao.url) {
-          const img = document.createElement("img");
-          img.alt = opcao.rotulo;
-          img.src = opcao.url || URL.createObjectURL(opcao.arquivo);
-          li.appendChild(img);
-        }
+        li.className = "capa-opcao";
         const rotulo = document.createElement("label");
         const radio = document.createElement("input");
         radio.type = "radio";
         radio.name = "capa-escolhida";
+        radio.className = "capa-radio";
         radio.checked = opcao === padrao;
         radio.addEventListener("change", () => escolherCapa(opcao));
-        rotulo.append(radio, " ", opcao.rotulo);
+        const imagem = document.createElement("span");
+        imagem.className = "capa-imagem";
+        if (opcao.arquivo || opcao.url) {
+          const img = document.createElement("img");
+          img.alt = opcao.rotulo;
+          img.src = opcao.url || URL.createObjectURL(opcao.arquivo);
+          imagem.appendChild(img);
+        } else {
+          imagem.classList.add("capa-sem");
+          imagem.textContent = "Sem capa";
+        }
+        const marca = document.createElement("span");
+        marca.className = "capa-marca";
+        marca.setAttribute("aria-hidden", "true");
+        marca.textContent = "✓";
+        const texto = document.createElement("span");
+        texto.className = "capa-rotulo";
+        texto.textContent = opcao.rotulo;
+        imagem.appendChild(marca);
+        rotulo.append(radio, imagem, texto);
         li.appendChild(rotulo);
         lista.appendChild(li);
       });
