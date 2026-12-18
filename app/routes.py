@@ -7,7 +7,7 @@ import qrcode.image.svg
 from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from psycopg.errors import UndefinedTable, UniqueViolation
 
-from . import auth, busca_livro, catalogo, edicao
+from . import auth, busca_livro, catalogo, edicao, imagem
 
 bp = Blueprint("catalogo", __name__)
 
@@ -229,11 +229,10 @@ def salvar_extra_livro(tipo, codigo):
     erro = None
     arquivo = request.files.get("foto")
     if arquivo is not None and arquivo.filename:
-        dados = arquivo.read()
-        if edicao.tipo_da_imagem(dados) is None:
-            erro = "Foto: use uma imagem JPG, PNG ou WEBP."
-        else:
-            foto = dados
+        try:
+            foto, _ = imagem.normalizar(arquivo.read())
+        except ValueError as falha:
+            erro = f"Foto: {falha}"
 
     if erro is None:
         try:
@@ -317,11 +316,10 @@ def novo(tipo):
     arquivo = request.files.get("capa")
     if arquivo is not None and arquivo.filename:
         # Confere a capa antes de gravar o item, para não criar item sem capa por erro de arquivo.
-        dados = arquivo.read()
-        if edicao.tipo_da_imagem(dados) is None:
-            erros.append("Capa: use uma imagem JPG, PNG ou WEBP.")
-        else:
-            capa = dados
+        try:
+            capa, _ = imagem.normalizar(arquivo.read())
+        except ValueError as falha:
+            erros.append(f"Capa: {falha}")
 
     # Sem foto escolhida, usa a capa encontrada na internet (se o usuário escolheu uma na busca).
     capa_url = request.form.get("capa_url", "").strip()
@@ -360,10 +358,10 @@ def identificar_novo(tipo):
 
     fotos = []
     for arquivo in request.files.getlist("fotos")[: busca_livro.MAX_FOTOS]:
-        dados = arquivo.read()
-        if edicao.tipo_da_imagem(dados) is None:
-            return jsonify(erro="Use fotos em JPG, PNG ou WEBP."), 400
-        fotos.append(dados)
+        try:
+            fotos.append(imagem.normalizar(arquivo.read())[0])
+        except ValueError as falha:
+            return jsonify(erro=f"Foto: {falha}"), 400
 
     try:
         lidos = busca_livro.ler_fotos(current_app.config.get("DEEPSEEK_API_KEY"), fotos)

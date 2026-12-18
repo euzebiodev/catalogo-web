@@ -54,8 +54,8 @@
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <label class="zona-capa" id="zona-capa">
         <strong>Arraste a imagem aqui</strong>
-        <span>ou clique para escolher. Também pode colar uma imagem com Ctrl+V (JPG, PNG ou WEBP)</span>
-        <input type="file" name="capa" id="campo-capa" accept="image/jpeg,image/png,image/webp" class="campo-oculto">
+        <span>ou clique para escolher. Também pode colar uma imagem com Ctrl+V (qualquer formato de imagem, como JPG, PNG, AVIF ou HEIC)</span>
+        <input type="file" name="capa" id="campo-capa" accept="image/*" class="campo-oculto">
       </label>
       <button type="submit">Trocar capa</button>
     </form>
@@ -149,9 +149,9 @@
                 </label>
                 <label class="zona-foto" tabindex="0">
                   <strong>Arraste a foto aqui</strong>
-                  <span>ou clique para escolher. Também pode colar com Ctrl+V (JPG, PNG ou WEBP)</span>
+                  <span>ou clique para escolher. Também pode colar com Ctrl+V (qualquer formato de imagem, como JPG, PNG, AVIF ou HEIC)</span>
                   <img class="zona-foto-previa" alt="Nova foto de {{ extra.nome }}" hidden>
-                  <input type="file" name="foto" accept="image/jpeg,image/png,image/webp" class="campo-oculto">
+                  <input type="file" name="foto" accept="image/*" class="campo-oculto">
                 </label>
                 <div class="extra-acoes">
                   <button type="submit">Salvar item</button>
@@ -190,9 +190,9 @@
         </label>
         <label class="zona-foto" tabindex="0">
           <strong>Arraste a foto aqui</strong>
-          <span>ou clique para escolher. Também pode colar com Ctrl+V (JPG, PNG ou WEBP)</span>
+          <span>ou clique para escolher. Também pode colar com Ctrl+V (qualquer formato de imagem, como JPG, PNG, AVIF ou HEIC)</span>
           <img class="zona-foto-previa" alt="Foto do novo item" hidden>
-          <input type="file" name="foto" accept="image/jpeg,image/png,image/webp" class="campo-oculto">
+          <input type="file" name="foto" accept="image/*" class="campo-oculto">
         </label>
         <div class="extra-acoes">
           <button type="submit">Adicionar item</button>
@@ -398,7 +398,7 @@
     // mostra a prévia. A foto só vai para o servidor ao salvar o item.
     function usarFoto(zona, arquivo, guardarNoCampo) {
       if (!ehImagem(arquivo)) {
-        avisar("Use uma imagem JPG, PNG ou WEBP.");
+        avisar("Escolha um arquivo de imagem.");
         return;
       }
       if (guardarNoCampo) {

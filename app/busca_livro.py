@@ -2,7 +2,7 @@
 
 - DeepSeek (modelo deepseek-flash, com entrada de imagem) lê as fotos e devolve os dados em JSON.
 - As fontes são consultadas com esses dados: Amazon (busca e página do ISBN), Google Books e Open Library.
-- A capa escolhida é baixada só de hosts conhecidos, e só se for JPG, PNG ou WEBP.
+- A capa escolhida é baixada só de hosts conhecidos. Qualquer formato de imagem é aceito e convertido.
 
 Tudo usa urllib da biblioteca padrão. Sem chave da DeepSeek, a busca por foto fica desligada.
 """
@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from html import unescape
 
-from . import edicao
+from . import edicao, imagem
 
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 DEEPSEEK_MODELO = "deepseek-flash"
@@ -417,7 +417,7 @@ def _checar_url_de_capa(url):
 
 
 def baixar_capa(url):
-    """Baixa a capa de um host permitido. Devolve os bytes se for JPG, PNG ou WEBP; senão levanta BuscaIndisponivel."""
+    """Baixa a capa de um host permitido e devolve os bytes em JPG, PNG ou WEBP. Levanta BuscaIndisponivel se não for imagem."""
     _checar_url_de_capa(url)
     abridor = urllib.request.build_opener(_RedirecionamentoSeguro)
     try:
@@ -427,6 +427,8 @@ def baixar_capa(url):
         raise BuscaIndisponivel(f"Não consegui baixar a capa: {falha}") from falha
     if len(dados) > MAX_CAPA_BAIXADA:
         raise BuscaIndisponivel("A capa baixada é grande demais.")
-    if edicao.tipo_da_imagem(dados) is None:
-        raise BuscaIndisponivel("A capa da internet não é uma imagem JPG, PNG ou WEBP.")
+    try:
+        dados, _ = imagem.normalizar(dados)
+    except ValueError as falha:
+        raise BuscaIndisponivel("A capa da internet não é uma imagem válida.") from falha
     return dados

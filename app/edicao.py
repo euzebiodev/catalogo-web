@@ -11,7 +11,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import NamedTuple, Optional
 
-from . import copa
+from . import copa, imagem
 
 from .db import fetch_all, fetch_one
 
@@ -582,9 +582,7 @@ def trocar_capa(app, tipo, codigo, dados):
 
     Levanta ValueError se o arquivo for grande demais ou não for JPG, PNG ou WEBP.
     """
-    extensao = tipo_da_imagem(dados)
-    if extensao is None:
-        raise ValueError("Use uma imagem JPG, PNG ou WEBP.")
+    dados, extensao = imagem.normalizar(dados)
 
     pasta = PASTA_CAPA[tipo]
     relativo = f"{pasta}/{codigo}.{extensao}"
@@ -657,9 +655,7 @@ def salvar_extra(app, codigo, extra_id, nome, descricao, foto=None):
 
     extensao = None
     if foto is not None:
-        extensao = tipo_da_imagem(foto)
-        if extensao is None:
-            raise ValueError("Use uma foto JPG, PNG ou WEBP.")
+        foto, extensao = imagem.normalizar(foto)
 
     raiz = app.config["CAPAS_DIR"]
     temporario = None

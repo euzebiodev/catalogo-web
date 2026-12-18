@@ -26,7 +26,16 @@ URL = os.environ["DATABASE_URL"]
 SENHA = "senha-de-teste-123"
 # Capas de teste ficam numa pasta temporária, nunca em dados/capas.
 CAPAS_TESTE = tempfile.mkdtemp(prefix="capas-teste-")
-PNG_MINIMO = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+def _png_valido(largura=2, altura=2):
+    """PNG real (o Pillow precisa conseguir decodificar, como no servidor)."""
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (largura, altura), (30, 120, 90)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+PNG_MINIMO = _png_valido()
 
 
 def criar_app():
@@ -302,7 +311,13 @@ class EdicaoTest(unittest.TestCase):
         self.entrar()
         token = self.token_da_pagina("/livros/T9999/editar")
         # PNG válido seguido de bytes de preenchimento: passa de 5 MB sem deixar de ser PNG.
-        grande = PNG_MINIMO + b"\x00" * (6 * 1024 * 1024)
+        # Ruído não comprime: o PNG passa de 5 MB e continua sendo um PNG válido.
+        from PIL import Image
+        ruido = Image.frombytes("RGB", (1500, 1500), os.urandom(1500 * 1500 * 3))
+        buffer = io.BytesIO()
+        ruido.save(buffer, format="PNG")
+        grande = buffer.getvalue()
+        self.assertGreater(len(grande), 5 * 1024 * 1024)
         resposta = self.cliente.post(
             "/livros/T9999/capa",
             data={"csrf": token, "capa": (io.BytesIO(grande), "capa.png")},
@@ -321,7 +336,7 @@ class EdicaoTest(unittest.TestCase):
             content_type="multipart/form-data",
         )
         self.assertEqual(resposta.status_code, 400)
-        self.assertIn("Use uma imagem JPG, PNG ou WEBP", resposta.get_data(as_text=True))
+        self.assertIn("Não consegui ler esta imagem", resposta.get_data(as_text=True))
         with psycopg.connect(URL) as conexao:
             capa = conexao.execute("SELECT capa_arquivo FROM livro WHERE codigo = 'T9999'").fetchone()[0]
         self.assertIsNone(capa)
@@ -785,7 +800,7 @@ class NovoItemTest(unittest.TestCase):
         dados = self.formulario(capa=(io.BytesIO(b"texto"), "x.png"))
         resposta = self.cliente.post("/livros/novo", data=dados, content_type="multipart/form-data")
         self.assertEqual(resposta.status_code, 400)
-        self.assertIn("Capa: use uma imagem JPG, PNG ou WEBP", resposta.get_data(as_text=True))
+        self.assertIn("Capa: Não consegui ler esta imagem", resposta.get_data(as_text=True))
         self.assertFalse(self.existe("livro", "T9997"))
 
     def test_capa_valida_e_gravada_com_o_item(self):
@@ -1117,7 +1132,7 @@ class ConteudoExtraLivroTest(unittest.TestCase):
     def test_foto_invalida_mostra_erro(self):
         resposta = self.incluir(nome="Agenda", foto=(io.BytesIO(b"isto e texto"), "agenda.png"))
         self.assertEqual(resposta.status_code, 400)
-        self.assertIn("Foto: use uma imagem JPG, PNG ou WEBP", resposta.get_data(as_text=True))
+        self.assertIn("Foto: Não consegui ler esta imagem", resposta.get_data(as_text=True))
         self.assertEqual(self.itens(), [])
 
     def test_altera_o_item_sem_perder_a_foto(self):
@@ -1142,7 +1157,10 @@ class ConteudoExtraLivroTest(unittest.TestCase):
     def test_troca_a_foto_e_descarta_a_antiga(self):
         self.incluir(nome="Pôster", foto=(io.BytesIO(PNG_MINIMO), "poster.png"))
         item = self.itens()[0]
-        jpg = b"\xff\xd8\xff" + b"\x00" * 64
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new("RGB", (2, 2), (5, 5, 5)).save(buffer, format="JPEG")
+        jpg = buffer.getvalue()
         resposta = self.incluir(extra_id=str(item[0]), nome="Pôster", foto=(io.BytesIO(jpg), "poster.jpg"))
         self.assertEqual(resposta.status_code, 302)
         trocado = self.itens()[0]

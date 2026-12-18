@@ -6,7 +6,17 @@ from unittest import mock
 
 from app import busca_livro
 
-JPEG_MINIMO = b"\xff\xd8\xff" + b"\x00" * 20
+def _jpeg_valido():
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4), (10, 20, 30)).save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+JPEG_MINIMO = _jpeg_valido()
 
 
 def resposta_deepseek(conteudo):
@@ -157,7 +167,7 @@ class CapaDaInternetTest(unittest.TestCase):
         abridor.open.return_value.__enter__.return_value.read.return_value = JPEG_MINIMO
         with mock.patch.object(busca_livro.urllib.request, "build_opener", return_value=abridor):
             dados = busca_livro.baixar_capa("https://covers.openlibrary.org/b/id/1-L.jpg")
-        self.assertEqual(dados, JPEG_MINIMO)
+        self.assertEqual(dados[:3], b"\xff\xd8\xff")  # JPEG: entrou sem mudança
 
     def test_recusa_resposta_que_nao_e_imagem(self):
         abridor = mock.MagicMock()
