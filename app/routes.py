@@ -363,12 +363,29 @@ def identificar_novo(tipo):
         except ValueError as falha:
             return jsonify(erro=f"Foto: {falha}"), 400
 
+    chave = current_app.config.get("DEEPSEEK_API_KEY")
     try:
-        lidos = busca_livro.ler_fotos(current_app.config.get("DEEPSEEK_API_KEY"), fotos)
-        candidatos = busca_livro.buscar_fontes(lidos)
+        lidos = busca_livro.ler_fotos(chave, fotos)
     except busca_livro.BuscaIndisponivel as falha:
         return jsonify(erro=str(falha)), 503
-    return jsonify(lidos=lidos, candidatos=candidatos)
+
+    # Segunda chamada à DeepSeek: pesquisa o livro na web e completa o que a foto não trouxe.
+    # Se ela falhar, o cadastro segue só com os dados da foto.
+    aviso = None
+    try:
+        encontrado, links = busca_livro.pesquisar_na_web(chave, lidos)
+        lidos = busca_livro.completar_com_pesquisa(lidos, encontrado)
+        lidos["fontes"] = links
+    except busca_livro.BuscaIndisponivel as falha:
+        aviso = f"Não consegui pesquisar o livro na web: {falha}"
+        lidos["fontes"] = []
+
+    try:
+        candidatos = busca_livro.buscar_fontes(lidos)
+    except busca_livro.BuscaIndisponivel as falha:
+        candidatos = []
+        aviso = aviso or str(falha)
+    return jsonify(lidos=lidos, candidatos=candidatos, aviso=aviso)
 
 
 @bp.get("/<tipo>")

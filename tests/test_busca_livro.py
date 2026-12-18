@@ -143,6 +143,64 @@ class FontesTest(unittest.TestCase):
         self.assertEqual(resultados[0]["isbn10"], "8535902775")
         self.assertEqual(resultados[0]["capa_url"], "https://m.media-amazon.com/images/I/capa.jpg")
 
+    def test_amazon_le_layout_novo_com_asin_antes_do_marcador(self):
+        html = (
+            '<div role="listitem" data-asin="8566636767" data-index="2" '
+            'data-component-type="s-search-result" class="s-result-item">'
+            '<img class="s-image" src="https://m.media-amazon.com/images/I/71+Ge+ysdqL._SY522_.jpg" alt="x">'
+            '<h2 class="a-size-mini"><span>De Volta Para o Futuro</span></h2></div>'
+            '<div data-asin="" data-component-type="s-search-result"></div>'
+        )
+        with mock.patch.object(busca_livro, "_ler", return_value=html.encode()):
+            resultados = busca_livro.buscar_amazon(titulo="De Volta para o Futuro")
+
+        self.assertEqual([r["isbn10"] for r in resultados], ["8566636767"])
+        self.assertEqual(resultados[0]["titulo"], "De Volta Para o Futuro")
+
+    def test_leitura_da_foto_monta_subtitulo_e_marca_capa(self):
+        conteudo = json.dumps({
+            "titulo": "De Volta para o Futuro",
+            "subtitulo": "Os Bastidores da Trilogia",
+            "autor": "Caseen Gaines",
+            "sinopse": "Os bastidores da trilogia.",
+            "capa_eh_foto": True,
+        })
+        with mock.patch.object(busca_livro, "_ler", return_value=resposta_deepseek(conteudo)):
+            dados = busca_livro.ler_fotos("chave", [JPEG_MINIMO])
+        self.assertEqual(dados["titulo"], "De Volta para o Futuro: Os Bastidores da Trilogia")
+        self.assertEqual(dados["sinopse"], "Os bastidores da trilogia.")
+        self.assertTrue(dados["capa_eh_foto"])
+
+    def test_pesquisa_na_web_usa_ferramenta_e_completa_so_os_nulos(self):
+        lido = {"titulo": "Dom Casmurro", "autor": "Machado de Assis", "editora": None, "sinopse": "da foto",
+                "isbn13": None, "isbn10": None, "paginas": None, "ano_publicacao": None, "idioma": None,
+                "capa_eh_foto": True}
+        resposta = {"choices": [{"message": {
+            "content": 'Achei: {"editora": "Darkside", "sinopse": "da loja", "isbn13": "978-85-359-0277-0", '
+                       '"isbn10": null, "paginas": 256, "capa_url": "https://m.media-amazon.com/images/I/x.jpg"}',
+            "server_tool_calls": [{"sources": [{"url": "https://www.amazon.com.br/dp/8535902775"}]}],
+        }}]}
+        with mock.patch.object(busca_livro, "_ler", return_value=json.dumps(resposta).encode()) as ler:
+            encontrado, links = busca_livro.pesquisar_na_web("chave", lido)
+            corpo = json.loads(ler.call_args[0][0].data.decode("utf-8"))
+
+        self.assertEqual(corpo["tools"], [{"type": "deepseek_web_search"}])
+        self.assertEqual(links, ["https://www.amazon.com.br/dp/8535902775"])
+
+        completo = busca_livro.completar_com_pesquisa(lido, encontrado)
+        self.assertEqual(completo["editora"], "Darkside")
+        self.assertEqual(completo["paginas"], 256)
+        self.assertEqual(completo["isbn13"], "9788535902770")
+        self.assertEqual(completo["capa_url"], "https://m.media-amazon.com/images/I/x.jpg")
+        self.assertEqual(completo["sinopse"], "da foto")  # o que a foto já trouxe fica
+        self.assertTrue(completo["capa_eh_foto"])
+
+    def test_pesquisa_sem_json_vira_erro_amigavel(self):
+        resposta = {"choices": [{"message": {"content": "não achei nada"}}]}
+        with mock.patch.object(busca_livro, "_ler", return_value=json.dumps(resposta).encode()):
+            with self.assertRaises(busca_livro.BuscaIndisponivel):
+                busca_livro.pesquisar_na_web("chave", {"titulo": "X"})
+
     def test_buscar_fontes_remove_repetidos_pelo_isbn(self):
         mesmo = {"isbn13": "9788535902770", "isbn10": None, "titulo": "A"}
         with mock.patch.object(busca_livro, "buscar_amazon", return_value=[dict(mesmo, fonte="Amazon")]), \

@@ -116,6 +116,15 @@
         });
         document.getElementById("campo-capa-url").value = item.capa_url || "";
         document.getElementById("campo-capa-fonte").value = item.fonte || "";
+        const campoCapa = document.getElementById("campo-capa");
+        const primeiraFoto = fotosEscolhidas()[0];
+        // Sem capa da internet, a foto da capa (se a DeepSeek identificou uma) vira a capa do livro.
+        if (!item.capa_url && item.capa_eh_foto && primeiraFoto && campoCapa && !campoCapa.files.length) {
+          const transferencia = new DataTransfer();
+          transferencia.items.add(primeiraFoto);
+          campoCapa.files = transferencia.files;
+          campoCapa.dispatchEvent(new Event("change"));
+        }
         const previa = document.getElementById("previa-capa");
         const semCapa = document.getElementById("previa-capa-vazia");
         if (item.capa_url && previa) {
@@ -173,21 +182,23 @@
             return;
           }
           const lidos = resultado.lidos || {};
-          const itens = [
-            ...resultado.candidatos,
-          ];
+          const itens = [];
           if (lidos.titulo) {
+            // Dados da foto completados pela DeepSeek com a pesquisa na web: primeiro da lista.
             itens.push({
-              fonte: "Foto", titulo: lidos.titulo, autores: lidos.autor, editora: lidos.editora,
+              fonte: "Foto + pesquisa", titulo: lidos.titulo, autores: lidos.autor, editora: lidos.editora,
               ano_publicacao: lidos.ano_publicacao, paginas: lidos.paginas, isbn10: lidos.isbn10,
-              isbn13: lidos.isbn13, idioma: lidos.idioma, capa_url: null
+              isbn13: lidos.isbn13, idioma: lidos.idioma, sinopse: lidos.sinopse, capa_url: lidos.capa_url,
+              capa_eh_foto: lidos.capa_eh_foto
             });
           }
+          itens.push(...resultado.candidatos);
           if (!itens.length) {
             status.textContent = "Nenhum livro encontrado. Tente outra foto, com o título visível.";
             return;
           }
-          status.textContent = `${resultado.candidatos.length} resultado(s) encontrado(s). Escolha o correto.`;
+          status.textContent = `${itens.length} resultado(s). Escolha o correto.` +
+            (resultado.aviso ? ` Aviso: ${resultado.aviso}` : "");
           itens.forEach((item) => lista.appendChild(linhaDoCandidato(item)));
         } catch (erro) {
           status.textContent = "Falha de rede ao buscar. Tente de novo.";

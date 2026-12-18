@@ -77,9 +77,14 @@ def _so_digitos(valor):
 
 PROMPT_LEITURA = (
     "Você recebe fotos de um livro (capa, contracapa, lombada ou ficha catalográfica). "
-    "Responda somente um objeto JSON com estas chaves: titulo, autor, editora, ano_publicacao, "
-    "paginas, isbn13, isbn10, idioma. Use null quando a informação não aparecer na foto. "
-    "Não invente dados. ano_publicacao e paginas são números inteiros. "
+    "Responda somente um objeto JSON com estas chaves: titulo, subtitulo, autor, editora, "
+    "ano_publicacao, paginas, isbn13, isbn10, idioma, sinopse, capa_eh_foto. "
+    "Leia o que aparece nas fotos. Se você reconhecer o livro com segurança, complete os campos "
+    "que faltam (ISBN, editora, ano, páginas, sinopse) com o que você sabe sobre ele. "
+    "Use null quando não souber, e nunca invente um ISBN. "
+    "capa_eh_foto é true se uma das fotos mostra a capa frontal do livro, para usar a foto como capa; "
+    "false se a foto for só lombada, contracapa ou ficha. "
+    "ano_publicacao e paginas são números inteiros. sinopse é um resumo curto em português. "
     "idioma é o nome do idioma em português, como 'Português' ou 'Inglês'."
 )
 
@@ -105,7 +110,7 @@ def ler_fotos(chave_api, fotos):
         "model": DEEPSEEK_MODELO,
         "messages": [{"role": "user", "content": conteudo}],
         "response_format": {"type": "json_object"},
-        "max_tokens": 800,
+        "max_tokens": 1500,
         "temperature": 0,
     }
     pedido = _pedido(DEEPSEEK_URL, corpo, {"Authorization": f"Bearer {chave_api}"})
@@ -123,8 +128,10 @@ def ler_fotos(chave_api, fotos):
         # A API troca JSON inválido por espaços; tratamos como leitura vazia.
         raise BuscaIndisponivel("Não consegui ler os dados da foto. Tente outra foto, mais nítida.") from falha
 
+    titulo = _texto_ou_none(dados.get("titulo"))
+    subtitulo = _texto_ou_none(dados.get("subtitulo"))
     return {
-        "titulo": _texto_ou_none(dados.get("titulo")),
+        "titulo": f"{titulo}: {subtitulo}" if titulo and subtitulo else titulo,
         "autor": _texto_ou_none(dados.get("autor")),
         "editora": _texto_ou_none(dados.get("editora")),
         "ano_publicacao": _inteiro_ou_none(dados.get("ano_publicacao")),
@@ -132,7 +139,108 @@ def ler_fotos(chave_api, fotos):
         "isbn13": _so_digitos(_texto_ou_none(dados.get("isbn13"))),
         "isbn10": _so_digitos(_texto_ou_none(dados.get("isbn10"))),
         "idioma": _texto_ou_none(dados.get("idioma")),
+        "sinopse": _texto_ou_none(dados.get("sinopse")),
+        "capa_eh_foto": dados.get("capa_eh_foto") is True,
     }
+
+
+# ---------- DeepSeek: pesquisa na web para completar os dados ----------
+
+PESQUISA_MODELO = "deepseek-flash"
+INSTRUCAO_PESQUISA = (
+    "Você pesquisa dados de livros na internet, usando a busca na web. "
+    "Procure primeiro na Amazon Brasil (amazon.com.br) e depois em outras lojas e bibliotecas. "
+    "Responda somente um objeto JSON com estas chaves: titulo, autor, editora, ano_publicacao, "
+    "paginas, isbn13, isbn10, idioma, sinopse, capa_url. "
+    "Use null quando não encontrar. Não invente. ano_publicacao e paginas são números inteiros. "
+    "capa_url é o endereço da imagem da capa, só se você encontrar esse endereço."
+)
+
+
+def _json_da_resposta(texto):
+    """Pega o objeto JSON do texto da resposta (a busca pode colocar texto antes ou depois)."""
+    inicio, fim = texto.find("{"), texto.rfind("}")
+    if inicio < 0 or fim < inicio:
+        raise BuscaIndisponivel("A pesquisa não devolveu um JSON.")
+    try:
+        return json.loads(texto[inicio:fim + 1])
+    except json.JSONDecodeError as falha:
+        raise BuscaIndisponivel("A pesquisa devolveu um JSON inválido.") from falha
+
+
+def _juntar_links(valor, links):
+    """Coleta os endereços http(s) de páginas de um trecho de JSON, em qualquer profundidade.
+
+    Ignora os ícones de sites (cdn.deepseek.com) e tira o fragmento (#...) para não repetir a mesma página.
+    """
+    if isinstance(valor, dict):
+        for item in valor.values():
+            _juntar_links(item, links)
+    elif isinstance(valor, list):
+        for item in valor:
+            _juntar_links(item, links)
+    elif isinstance(valor, str) and valor.startswith(("http://", "https://")):
+        url = valor.split("#", 1)[0]
+        if urllib.parse.urlparse(url).hostname == "cdn.deepseek.com" or url in links:
+            return
+        links.append(url)
+
+
+def pesquisar_na_web(chave_api, lido):
+    """Pede à DeepSeek, com a busca na web ligada, os dados do livro. Devolve (dados, links consultados)."""
+    if not chave_api:
+        raise BuscaIndisponivel("A busca por foto não está configurada (falta DEEPSEEK_API_KEY).")
+    pedido_livro = {k: lido.get(k) for k in ("titulo", "autor", "editora", "isbn13", "isbn10")}
+    corpo = {
+        "model": PESQUISA_MODELO,
+        "tools": [{"type": "deepseek_web_search"}],
+        "thinking": {"type": "disabled"},
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": INSTRUCAO_PESQUISA},
+            {
+                "role": "user",
+                "content": (
+                    "Pesquise este livro: " + json.dumps(pedido_livro, ensure_ascii=False)
+                    + ". Complete os campos que estão null."
+                ),
+            },
+        ],
+    }
+    pedido = _pedido(DEEPSEEK_URL, corpo, {"Authorization": f"Bearer {chave_api}"})
+    try:
+        resposta = json.loads(_ler(pedido))
+    except urllib.error.HTTPError as falha:
+        raise BuscaIndisponivel(f"A DeepSeek recusou a pesquisa (erro {falha.code}).") from falha
+    except (urllib.error.URLError, OSError) as falha:
+        raise BuscaIndisponivel(f"Não consegui falar com a DeepSeek na pesquisa: {falha}") from falha
+    except json.JSONDecodeError as falha:
+        raise BuscaIndisponivel("A DeepSeek devolveu uma resposta inválida na pesquisa.") from falha
+
+    mensagem = (resposta.get("choices") or [{}])[0].get("message") or {}
+    encontrado = _json_da_resposta(mensagem.get("content") or "")
+    links = []
+    _juntar_links({k: v for k, v in mensagem.items() if k != "content"}, links)
+    return encontrado, links
+
+
+def _isbn_valido(valor, tamanho):
+    numero = _so_digitos(valor)
+    return numero if numero and len(numero) == tamanho else None
+
+
+def completar_com_pesquisa(lido, encontrado):
+    """Preenche com a pesquisa os campos que a leitura da foto deixou null. O que a foto já trouxe fica."""
+    completo = dict(lido)
+    for campo in ("autor", "editora", "ano_publicacao", "paginas", "idioma", "sinopse", "capa_url"):
+        valor = encontrado.get(campo)
+        if completo.get(campo) is None and valor not in (None, ""):
+            completo[campo] = valor
+    if completo.get("isbn13") is None:
+        completo["isbn13"] = _isbn_valido(encontrado.get("isbn13"), 13)
+    if completo.get("isbn10") is None:
+        completo["isbn10"] = _isbn_valido(encontrado.get("isbn10"), 10)
+    return completo
 
 
 # ---------- Fontes ----------
@@ -257,13 +365,17 @@ def buscar_amazon(titulo=None, autor=None, isbn=None):
     except (urllib.error.URLError, OSError):
         return []
 
+    # O layout da Amazon muda com frequência: cada resultado começa no atributo data-asin,
+    # e o título (h2) e a imagem (s-image) vêm depois dele, até o próximo resultado.
     resultados = []
-    for bloco in re.split(r'data-component-type="s-search-result"', html)[1:6]:
-        asin = re.search(r'data-asin="([A-Z0-9]{10})"', bloco)
-        titulo_bloco = re.search(r'<h2[^>]*>.*?<span[^>]*>(.*?)</span>', bloco, re.S)
-        imagem = re.search(r'<img[^>]+class="s-image"[^>]+src="([^"]+)"', bloco)
-        if not (asin and titulo_bloco):
+    vistos = set()
+    for bloco in re.split(r'data-asin="', html)[1:12]:
+        asin = re.match(r'([A-Z0-9]{10})"', bloco)
+        titulo_bloco = re.search(r'<h2[^>]*>(.*?)</h2>', bloco, re.S)
+        if not (asin and titulo_bloco) or asin.group(1) in vistos:
             continue
+        vistos.add(asin.group(1))
+        imagem = re.search(r'<img[^>]+class="s-image"[^>]+src="([^"]+)"', bloco)
         capa = imagem.group(1) if imagem else None
         if capa and urllib.parse.urlparse(capa).hostname not in HOSTS_DE_CAPA:
             capa = None
@@ -275,6 +387,8 @@ def buscar_amazon(titulo=None, autor=None, isbn=None):
             capa_url=capa,
             link=f"https://www.amazon.com.br/dp/{asin.group(1)}",
         ))
+        if len(resultados) >= 5:
+            break
     return resultados
 
 
