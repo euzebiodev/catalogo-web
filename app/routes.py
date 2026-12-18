@@ -145,8 +145,7 @@ def trocar_capa(tipo, codigo):
     if arquivo is None or not arquivo.filename:
         erro = "Escolha um arquivo de imagem."
     else:
-        # Lê um byte além do limite, para saber se o arquivo passou dele.
-        dados = arquivo.read(edicao.TAMANHO_MAX_CAPA + 1)
+        dados = arquivo.read()
         try:
             if not edicao.trocar_capa(current_app, tipo, codigo, dados):
                 abort(404)
@@ -230,11 +229,8 @@ def salvar_extra_livro(tipo, codigo):
     erro = None
     arquivo = request.files.get("foto")
     if arquivo is not None and arquivo.filename:
-        # Lê um byte além do limite, para saber se o arquivo passou dele.
-        dados = arquivo.read(edicao.TAMANHO_MAX_FOTO + 1)
-        if len(dados) > edicao.TAMANHO_MAX_FOTO:
-            erro = "Foto: a imagem passa de 5 MB."
-        elif edicao.tipo_da_imagem(dados) is None:
+        dados = arquivo.read()
+        if edicao.tipo_da_imagem(dados) is None:
             erro = "Foto: use uma imagem JPG, PNG ou WEBP."
         else:
             foto = dados
@@ -320,10 +316,8 @@ def novo(tipo):
     arquivo = request.files.get("capa")
     if arquivo is not None and arquivo.filename:
         # Confere a capa antes de gravar o item, para não criar item sem capa por erro de arquivo.
-        dados = arquivo.read(edicao.TAMANHO_MAX_CAPA + 1)
-        if len(dados) > edicao.TAMANHO_MAX_CAPA:
-            erros.append("Capa: a imagem passa de 5 MB.")
-        elif edicao.tipo_da_imagem(dados) is None:
+        dados = arquivo.read()
+        if edicao.tipo_da_imagem(dados) is None:
             erros.append("Capa: use uma imagem JPG, PNG ou WEBP.")
         else:
             capa = dados

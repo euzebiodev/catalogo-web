@@ -298,6 +298,20 @@ class EdicaoTest(unittest.TestCase):
         self.assertEqual(capa, "livro/T9999.png")
         self.assertTrue(os.path.exists(os.path.join(CAPAS_TESTE, "livro", "T9999.png")))
 
+    def test_troca_capa_aceita_imagem_maior_que_5_mb(self):
+        self.entrar()
+        token = self.token_da_pagina("/livros/T9999/editar")
+        # PNG válido seguido de bytes de preenchimento: passa de 5 MB sem deixar de ser PNG.
+        grande = PNG_MINIMO + b"\x00" * (6 * 1024 * 1024)
+        resposta = self.cliente.post(
+            "/livros/T9999/capa",
+            data={"csrf": token, "capa": (io.BytesIO(grande), "capa.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resposta.status_code, 302)
+        destino = os.path.join(CAPAS_TESTE, "livro", "T9999.png")
+        self.assertEqual(os.path.getsize(destino), len(grande))
+
     def test_troca_capa_recusa_arquivo_que_nao_e_imagem(self):
         self.entrar()
         token = self.token_da_pagina("/livros/T9999/editar")

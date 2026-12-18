@@ -556,9 +556,6 @@ def _salvar_autores(conn, livro_id, texto):
 # Troca de capa: a imagem vai para CAPAS_DIR/<pasta>/<codigo>.<ext> e o banco aponta para ela.
 
 PASTA_CAPA = {"livros": "livro", "gibis": "gibi", "vinil": "lp", "album": "album"}
-TAMANHO_MAX_CAPA = 5 * 1024 * 1024  # 5 MB
-
-
 def tipo_da_imagem(dados):
     """Confere o conteúdo do arquivo, não o nome. Devolve a extensão ou None."""
     if dados[:3] == b"\xff\xd8\xff":
@@ -585,8 +582,6 @@ def trocar_capa(app, tipo, codigo, dados):
 
     Levanta ValueError se o arquivo for grande demais ou não for JPG, PNG ou WEBP.
     """
-    if len(dados) > TAMANHO_MAX_CAPA:
-        raise ValueError("A imagem passa de 5 MB.")
     extensao = tipo_da_imagem(dados)
     if extensao is None:
         raise ValueError("Use uma imagem JPG, PNG ou WEBP.")
@@ -628,7 +623,6 @@ def trocar_capa(app, tipo, codigo, dados):
 # CAPAS_DIR/extras/livro/<codigo>-<id>.<ext> e é servida pela mesma rota das capas.
 
 PASTA_EXTRA = "extras/livro"
-TAMANHO_MAX_FOTO = 5 * 1024 * 1024  # 5 MB
 
 
 def extras_do_livro(app, codigo):
@@ -663,8 +657,6 @@ def salvar_extra(app, codigo, extra_id, nome, descricao, foto=None):
 
     extensao = None
     if foto is not None:
-        if len(foto) > TAMANHO_MAX_FOTO:
-            raise ValueError("A foto passa de 5 MB.")
         extensao = tipo_da_imagem(foto)
         if extensao is None:
             raise ValueError("Use uma foto JPG, PNG ou WEBP.")
