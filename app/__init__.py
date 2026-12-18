@@ -20,6 +20,8 @@ def create_app(config=None):
         ADMIN_USUARIO=os.environ.get("CATALOGO_ADMIN_USUARIO"),
         ADMIN_SENHA_HASH=os.environ.get("CATALOGO_ADMIN_SENHA_HASH"),
         SECRET_KEY=os.environ.get("CATALOGO_SECRET_KEY"),
+        # Chave da API DeepSeek, usada para ler fotos de livros. Sem ela, a busca por foto fica desligada.
+        DEEPSEEK_API_KEY=os.environ.get("DEEPSEEK_API_KEY"),
         CAPAS_DIR=os.environ.get(
             "CAPAS_DIR",
             os.path.join(app.root_path, "..", "dados", "capas"),

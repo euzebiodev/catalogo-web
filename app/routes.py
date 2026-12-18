@@ -7,7 +7,7 @@ import qrcode.image.svg
 from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from psycopg.errors import UndefinedTable, UniqueViolation
 
-from . import auth, catalogo, edicao
+from . import auth, busca_livro, catalogo, edicao
 
 bp = Blueprint("catalogo", __name__)
 
@@ -282,9 +282,10 @@ def valores_brutos(tipo):
     return [campo["chave"] for campo in edicao.campos_formulario(tipo)]
 
 
-def _pagina_novo(tipo, codigo, valores, erros):
+def _pagina_novo(tipo, codigo, valores, erros, capa_url=""):
     return render_template(
         "novo.html",
+        capa_url=capa_url,
         abas=catalogo.TIPOS,
         tipo_ativo=tipo,
         tipo=tipo,
@@ -322,6 +323,18 @@ def novo(tipo):
         else:
             capa = dados
 
+    # Sem foto escolhida, usa a capa encontrada na internet (se o usuário escolheu uma na busca).
+    capa_url = request.form.get("capa_url", "").strip()
+    if capa is None and capa_url and not erros:
+        try:
+            capa = busca_livro.baixar_capa(capa_url)
+        except busca_livro.BuscaIndisponivel as falha:
+            erros.append(str(falha))
+        else:
+            if not valores.get("capa_fonte"):
+                fonte = request.form.get("capa_fonte_sugerida", "").strip()[:60] or "Internet"
+                valores["capa_fonte"] = f"{fonte} (capa da internet)"
+
     if not erros:
         try:
             edicao.criar(current_app, tipo, codigo, valores)
@@ -334,7 +347,30 @@ def novo(tipo):
 
     # Mostra o que foi digitado, para não perder o cadastro.
     digitados = {chave: request.form.get(chave, "") for chave in valores_brutos(tipo)}
-    return _pagina_novo(tipo, codigo, digitados, erros), 400
+    return _pagina_novo(tipo, codigo, digitados, erros, capa_url=capa_url), 400
+
+
+@bp.post("/<tipo>/novo/identificar")
+@auth.exige_login
+def identificar_novo(tipo):
+    """Lê as fotos do livro com a DeepSeek e procura o livro nas fontes. Só para livros."""
+    if tipo != "livros":
+        abort(404)
+    auth.conferir_csrf()
+
+    fotos = []
+    for arquivo in request.files.getlist("fotos")[: busca_livro.MAX_FOTOS]:
+        dados = arquivo.read()
+        if edicao.tipo_da_imagem(dados) is None:
+            return jsonify(erro="Use fotos em JPG, PNG ou WEBP."), 400
+        fotos.append(dados)
+
+    try:
+        lidos = busca_livro.ler_fotos(current_app.config.get("DEEPSEEK_API_KEY"), fotos)
+        candidatos = busca_livro.buscar_fontes(lidos)
+    except busca_livro.BuscaIndisponivel as falha:
+        return jsonify(erro=str(falha)), 503
+    return jsonify(lidos=lidos, candidatos=candidatos)
 
 
 @bp.get("/<tipo>")

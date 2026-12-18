@@ -118,6 +118,8 @@ A edição fica **desligada** até que todas estas variáveis estejam no `.env` 
   ```
 - `CATALOGO_SECRET_KEY`: texto longo e aleatório, fixo. Com ele vazio, a edição não liga, porque sem chave fixa o login falha entre os processos do gunicorn.
 
+No cadastro de livro novo, o botão **Buscar pela foto** lê fotos da capa, da contracapa ou da lombada com a DeepSeek (modelo `deepseek-flash`) e procura o livro na Amazon, no Google Books e na Open Library. Você escolhe o resultado, o formulário é preenchido e a capa da internet é baixada ao cadastrar (só de hosts conhecidos, em JPG, PNG ou WEBP). Precisa de `DEEPSEEK_API_KEY` no `.env` local e em `/etc/catalogo-web/catalogo-web.env` no um1. Sem a chave, a busca fica desligada. A busca na Amazon lê a página pública de resultados, sem API oficial: se a Amazon recusar o acesso, as outras fontes continuam funcionando.
+
 Na página "Editar campos" também dá para trocar a capa: arrastando o arquivo para a área, clicando nela ou colando uma imagem com Ctrl+V. Aceita JPG, PNG e WEBP. A capa vai para `CAPAS_DIR` (`livro/`, `gibi/` ou `lp/`), então a pasta precisa ser gravável pelo serviço.
 
 Nos livros, a caixa **Tem conteúdo extra** marca o item no popup e o botão **Gerenciar conteúdo extra** cadastra pôster, marcadores, agendas, minilivros e afins. Cada item tem nome, descrição e uma foto opcional (JPG, PNG ou WEBP), que entra arrastando o arquivo para a área tracejada do item, clicando nela ou colando com Ctrl+V; a foto é gravada ao clicar em **Salvar item** e fica guardada em `CAPAS_DIR/extras/livro/<codigo>-<id>.<ext>`. O visitante vê os itens no botão **Ver conteúdo extra** da página do livro e do popup. Em bancos que já existem, aplique antes `db/migracoes/019_livro_conteudo_extra.sql`.

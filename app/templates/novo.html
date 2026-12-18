@@ -19,6 +19,22 @@
   <form method="post" action="{{ url_for('catalogo.novo', tipo=tipo) }}" class="editar-form"
         enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="capa_url" id="campo-capa-url" value="{{ capa_url }}">
+    <input type="hidden" name="capa_fonte_sugerida" id="campo-capa-fonte" value="">
+    {% if tipo == 'livros' %}
+    <section class="busca-foto" id="busca-foto">
+      <div>
+        <strong>Cadastrar pela foto</strong>
+        <p class="detalhe-fonte">Escolha fotos da capa, da contracapa ou da lombada. No celular abre a câmera ou a galeria. A busca lê a foto e procura o livro na Amazon, no Google Books e na Open Library.</p>
+      </div>
+      <div class="busca-foto-acoes">
+        <input type="file" id="fotos-livro" accept="image/*" multiple>
+        <button type="button" class="secondary-button" id="botao-identificar" data-url="{{ url_for('catalogo.identificar_novo', tipo=tipo) }}">Buscar pela foto</button>
+      </div>
+      <p class="copy-status" id="busca-status" role="status" aria-live="polite"></p>
+      <ul class="candidatos" id="candidatos"></ul>
+    </section>
+    {% endif %}
     <section class="editar-capa">
       <div class="editar-capa-imagem">
         <div class="sem-capa" id="previa-capa-vazia">Sem capa</div>
@@ -67,6 +83,107 @@
 {% block fim %}
 <script>
   (() => {
+    // Busca do livro pela foto: preenche o formulário com o que for escolhido.
+    const botao = document.getElementById("botao-identificar");
+    if (botao) {
+      const fotos = document.getElementById("fotos-livro");
+      const status = document.getElementById("busca-status");
+      const lista = document.getElementById("candidatos");
+      const formulario = botao.closest("form");
+      const campos = {
+        titulo: "titulo", autores: "autores", editora: "editora", ano_publicacao: "ano_publicacao",
+        paginas: "paginas", isbn10: "isbn10", isbn13: "isbn13", lingua: "idioma"
+      };
+
+      function preencher(item) {
+        // Os campos do formulário têm nomes diferentes dos da busca (idioma -> lingua).
+        Object.entries(campos).forEach(([campo, chaveBusca]) => {
+          const valor = item[chaveBusca];
+          const elemento = formulario.elements[campo];
+          if (valor && elemento) elemento.value = valor;
+        });
+        document.getElementById("campo-capa-url").value = item.capa_url || "";
+        document.getElementById("campo-capa-fonte").value = item.fonte || "";
+        const previa = document.getElementById("previa-capa");
+        const semCapa = document.getElementById("previa-capa-vazia");
+        if (item.capa_url && previa) {
+          previa.src = item.capa_url;
+          previa.style.display = "block";
+          if (semCapa) semCapa.style.display = "none";
+        }
+        status.textContent = item.capa_url
+          ? "Dados preenchidos. A capa da internet será usada se você não escolher uma foto da capa."
+          : "Dados preenchidos. Este resultado não trouxe capa.";
+      }
+
+      function linhaDoCandidato(item) {
+        const li = document.createElement("li");
+        li.className = "candidato";
+        if (item.capa_url) {
+          const img = document.createElement("img");
+          img.src = item.capa_url;
+          img.alt = "Capa encontrada";
+          li.appendChild(img);
+        }
+        const texto = document.createElement("div");
+        const titulo = document.createElement("strong");
+        titulo.textContent = item.titulo || "(sem título)";
+        const detalhes = document.createElement("span");
+        detalhes.textContent = [item.autores, item.editora, item.ano_publicacao, item.isbn13 || item.isbn10, item.fonte]
+          .filter(Boolean).join(" · ");
+        const usar = document.createElement("button");
+        usar.type = "button";
+        usar.className = "secondary-button";
+        usar.textContent = "Usar estes dados";
+        usar.addEventListener("click", () => preencher(item));
+        texto.append(titulo, detalhes, usar);
+        li.appendChild(texto);
+        return li;
+      }
+
+      botao.addEventListener("click", async () => {
+        if (!fotos.files.length) {
+          status.textContent = "Escolha pelo menos uma foto.";
+          return;
+        }
+        const dados = new FormData();
+        dados.append("csrf", formulario.elements.csrf.value);
+        Array.from(fotos.files).slice(0, 4).forEach((arquivo) => dados.append("fotos", arquivo));
+        botao.disabled = true;
+        status.textContent = "Lendo a foto e procurando o livro… isso pode levar até um minuto.";
+        lista.replaceChildren();
+        try {
+          const resposta = await fetch(botao.dataset.url, { method: "POST", body: dados });
+          const resultado = await resposta.json();
+          if (!resposta.ok) {
+            status.textContent = resultado.erro || "Não foi possível fazer a busca.";
+            return;
+          }
+          const lidos = resultado.lidos || {};
+          const itens = [
+            ...resultado.candidatos,
+          ];
+          if (lidos.titulo) {
+            itens.push({
+              fonte: "Foto", titulo: lidos.titulo, autores: lidos.autor, editora: lidos.editora,
+              ano_publicacao: lidos.ano_publicacao, paginas: lidos.paginas, isbn10: lidos.isbn10,
+              isbn13: lidos.isbn13, idioma: lidos.idioma, capa_url: null
+            });
+          }
+          if (!itens.length) {
+            status.textContent = "Nenhum livro encontrado. Tente outra foto, com o título visível.";
+            return;
+          }
+          status.textContent = `${resultado.candidatos.length} resultado(s) encontrado(s). Escolha o correto.`;
+          itens.forEach((item) => lista.appendChild(linhaDoCandidato(item)));
+        } catch (erro) {
+          status.textContent = "Falha de rede ao buscar. Tente de novo.";
+        } finally {
+          botao.disabled = false;
+        }
+      });
+    }
+
     const area = document.getElementById("zona-capa");
     const campo = document.getElementById("campo-capa");
     const previa = document.getElementById("previa-capa");
