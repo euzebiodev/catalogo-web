@@ -36,6 +36,14 @@
           <span>Escolher da galeria</span>
           <input type="file" class="entrada-foto campo-oculto" accept="image/*" multiple>
         </label>
+        <button type="button" class="secondary-button" id="botao-webcam">Usar webcam</button>
+      </div>
+      <div class="camera" id="camera" hidden>
+        <video id="camera-video" autoplay playsinline muted></video>
+        <div class="busca-foto-acoes">
+          <button type="button" id="camera-capturar">Capturar foto</button>
+          <button type="button" class="secondary-button" id="camera-cancelar">Cancelar</button>
+        </div>
       </div>
       <p class="copy-status" id="busca-status" role="status" aria-live="polite"></p>
       <p class="detalhe-fonte">Escolha a capa:</p>
@@ -181,6 +189,68 @@
       const fotos = Array.from(entrada.files);
       if (fotos.length) identificar(fotos);
     }));
+
+    // Câmera do computador. O navegador só libera a câmera em endereço seguro (https ou localhost).
+    const botaoWebcam = document.getElementById("botao-webcam");
+    const painel = document.getElementById("camera");
+    const video = document.getElementById("camera-video");
+    let fluxo = null;
+
+    function fecharCamera() {
+      if (fluxo) fluxo.getTracks().forEach((faixa) => faixa.stop());
+      fluxo = null;
+      video.srcObject = null;
+      painel.hidden = true;
+    }
+
+    async function abrirCamera() {
+      if (ocupado) {
+        status.textContent = "Aguarde a busca atual terminar.";
+        return;
+      }
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        status.textContent = "A webcam só funciona em endereço seguro (https ou localhost). Neste endereço, use Tirar foto ou Escolher da galeria.";
+        return;
+      }
+      try {
+        fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      } catch (erro) {
+        status.textContent = erro.name === "NotAllowedError"
+          ? "Permissão de câmera negada. Libere a câmera para este site no navegador."
+          : erro.name === "NotFoundError"
+            ? "Nenhuma câmera encontrada neste computador."
+            : "Não consegui abrir a câmera.";
+        return;
+      }
+      video.srcObject = fluxo;
+      painel.hidden = false;
+      status.textContent = "";
+    }
+
+    function capturarFoto() {
+      if (ocupado) {
+        status.textContent = "Aguarde a busca atual terminar.";
+        return;
+      }
+      if (!video.videoWidth) return;
+      const tela = document.createElement("canvas");
+      tela.width = video.videoWidth;
+      tela.height = video.videoHeight;
+      tela.getContext("2d").drawImage(video, 0, 0, tela.width, tela.height);
+      tela.toBlob((blob) => {
+        fecharCamera();
+        if (!blob) {
+          status.textContent = "Não consegui capturar a foto. Tente de novo.";
+          return;
+        }
+        identificar([new File([blob], "foto-webcam.jpg", { type: "image/jpeg" })]);
+      }, "image/jpeg", 0.92);
+    }
+
+    if (botaoWebcam) botaoWebcam.addEventListener("click", abrirCamera);
+    document.getElementById("camera-capturar").addEventListener("click", capturarFoto);
+    document.getElementById("camera-cancelar").addEventListener("click", fecharCamera);
+    window.addEventListener("pagehide", fecharCamera);
 
     function preencherCampos(dados) {
       Object.entries(campos).forEach(([campoForm, chave]) => {

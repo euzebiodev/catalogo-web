@@ -1166,6 +1166,24 @@ ul.aviso {
   gap: 8px;
 }
 
+/* Câmera do computador (getUserMedia): a imagem aparece espelhada, a foto sai normal. */
+.camera {
+  display: grid;
+  gap: 8px;
+  max-width: 480px;
+}
+
+.camera[hidden] {
+  display: none;
+}
+
+.camera video {
+  background: #000;
+  border-radius: 8px;
+  transform: scaleX(-1);
+  width: 100%;
+}
+
 /* Escolha da capa depois da busca por foto: miniaturas em grade, com marca na capa escolhida. */
 .candidatos {
   display: grid;
