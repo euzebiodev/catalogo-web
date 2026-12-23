@@ -107,7 +107,7 @@ User=$SERVICE_USER
 Group=$SERVICE_USER
 WorkingDirectory=$RELEASE_DIR
 EnvironmentFile=$ENV_FILE
-ExecStart=$VENV_DIR/bin/gunicorn --workers 2 --threads 4 --timeout 60 --bind 0.0.0.0:$PORTA run:app
+ExecStart=$VENV_DIR/bin/gunicorn --workers 2 --threads 4 --timeout 60 --bind 127.0.0.1:$PORTA run:app
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -121,8 +121,8 @@ $READ_WRITE_LINE
 WantedBy=multi-user.target
 EOF
 
-# Libera a porta só para a rede local, como os demais serviços do um1.
-ufw allow from 192.168.0.0/24 to any port "$PORTA" proto tcp comment 'catalogo-web LAN'
+# O gunicorn escuta só em 127.0.0.1: quem acessa é o nginx (HTTPS na porta 443, LAN).
+# Não libera a porta $PORTA na rede.
 
 systemctl daemon-reload
 systemctl enable catalogo-web.service
@@ -130,7 +130,7 @@ systemctl restart catalogo-web.service
 
 for tentativa in $(seq 1 24); do
     if systemctl is-active --quiet catalogo-web.service && curl -fsS "http://127.0.0.1:$PORTA/livros" >/dev/null; then
-        echo "catalogo-web no ar em http://192.168.0.229:$PORTA"
+        echo "catalogo-web no ar (gunicorn em 127.0.0.1:$PORTA; acesso pelo nginx em https://192.168.0.229/livros)"
         exit 0
     fi
     sleep 5
