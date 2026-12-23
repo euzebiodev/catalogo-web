@@ -22,10 +22,10 @@
     <input type="hidden" name="capa_url" id="campo-capa-url" value="{{ capa_url }}">
     <input type="hidden" name="capa_fonte_sugerida" id="campo-capa-fonte" value="">
     {% if tipo == 'livros' %}
-    <section class="busca-foto" id="busca-foto">
+    <section class="busca-foto" id="busca-foto" data-url="{{ url_for('catalogo.identificar_novo', tipo=tipo) }}">
       <div>
         <strong>Cadastrar pela foto</strong>
-        <p class="detalhe-fonte">Escolha fotos da capa, da contracapa ou da lombada. No celular abre a câmera ou a galeria. A busca lê a foto, pesquisa o livro na web e preenche os dados. Você só escolhe a capa.</p>
+        <p class="detalhe-fonte">Escolha uma foto da capa, da contracapa ou da lombada. A busca começa logo após a escolha: lê a foto, pesquisa o livro na web e preenche os dados. Você só escolhe a capa. No celular, "Tirar foto" abre a câmera; no computador, abre a janela para escolher o arquivo.</p>
       </div>
       <div class="busca-foto-acoes">
         <label class="botao-foto-label">
@@ -36,7 +36,6 @@
           <span>Escolher da galeria</span>
           <input type="file" class="entrada-foto campo-oculto" accept="image/*" multiple>
         </label>
-        <button type="button" class="secondary-button" id="botao-identificar" data-url="{{ url_for('catalogo.identificar_novo', tipo=tipo) }}">Buscar pela foto</button>
       </div>
       <p class="copy-status" id="busca-status" role="status" aria-live="polite"></p>
       <p class="detalhe-fonte">Escolha a capa:</p>
@@ -163,23 +162,24 @@
     });
 
     // Busca do livro pela foto: preenche todos os dados e deixa só a escolha da capa.
-    const botao = document.getElementById("botao-identificar");
-    if (!botao) return;
+    const secao = document.getElementById("busca-foto");
+    if (!secao) return;
 
-    const entradas = Array.from(document.querySelectorAll(".entrada-foto"));
-    const fotosEscolhidas = () => entradas.flatMap((entrada) => Array.from(entrada.files));
+    const entradas = Array.from(secao.querySelectorAll(".entrada-foto"));
     const status = document.getElementById("busca-status");
     const lista = document.getElementById("candidatos");
-    const formulario = botao.closest("form");
+    const formulario = secao.closest("form");
+    let ocupado = false;
     // Campo do formulário -> campo do JSON da busca (o formulário usa "autores" e "lingua").
     const campos = {
       titulo: "titulo", autores: "autor", editora: "editora", ano_publicacao: "ano_publicacao",
       paginas: "paginas", isbn10: "isbn10", isbn13: "isbn13", lingua: "idioma", sinopse: "sinopse"
     };
 
+    // Ao escolher a foto (OK no seletor ou na câmera), a busca começa sem outro clique.
     entradas.forEach((entrada) => entrada.addEventListener("change", () => {
-      const total = fotosEscolhidas().length;
-      status.textContent = total ? `${total} foto(s) escolhida(s). Clique em "Buscar pela foto".` : "";
+      const fotos = Array.from(entrada.files);
+      if (fotos.length) identificar(fotos);
     }));
 
     function preencherCampos(dados) {
@@ -259,20 +259,19 @@
       });
     }
 
-    botao.addEventListener("click", async () => {
-      const fotos = fotosEscolhidas().slice(0, 4);
-      if (!fotos.length) {
-        status.textContent = "Escolha pelo menos uma foto.";
-        return;
-      }
+    async function identificar(arquivos) {
+      if (ocupado) return;
+      ocupado = true;
+      const fotos = arquivos.slice(0, 4);
+      // Esvazia os seletores para que escolher a mesma foto de novo dispare a busca outra vez.
+      entradas.forEach((entrada) => { entrada.value = ""; });
       const dados = new FormData();
       dados.append("csrf", formulario.elements.csrf.value);
       fotos.forEach((arquivo) => dados.append("fotos", arquivo));
-      botao.disabled = true;
       status.textContent = "Lendo a foto e pesquisando o livro… isso pode levar até um minuto.";
       lista.replaceChildren();
       try {
-        const resposta = await fetch(botao.dataset.url, { method: "POST", body: dados });
+        const resposta = await fetch(secao.dataset.url, { method: "POST", body: dados });
         const resultado = await resposta.json();
         if (!resposta.ok) {
           status.textContent = resultado.erro || "Não foi possível fazer a busca.";
@@ -299,9 +298,9 @@
       } catch (erro) {
         status.textContent = "Falha de rede ao buscar. Tente de novo.";
       } finally {
-        botao.disabled = false;
+        ocupado = false;
       }
-    });
+    }
   })();
 </script>
 {% endblock %}
