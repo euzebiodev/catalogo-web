@@ -114,3 +114,19 @@ class CompletarPorTipoTest(unittest.TestCase):
         completo = busca_livro.completar_com_pesquisa(lido, encontrado, "vinil")
         self.assertEqual(completo["gravadora"], "Apple Records")
         self.assertEqual(completo["numero_catalogo"], "PCS 7088")
+
+
+class HostsDeCapaTest(unittest.TestCase):
+    def test_hosts_de_discogs_mercado_livre_e_panini_sao_aceitos(self):
+        for url in (
+            "https://i.discogs.com/abc/rs:fit/g:sm/q:90/h:500/w:500/xyz.jpeg",
+            "https://img.discogs.com/abc/xyz.jpeg",
+            "https://http2.mlstatic.com/D_NQ_NP_123-MLB1_o.webp",
+            "https://panini.com.br/media/catalog/product/1/_/1_binder.jpg",
+        ):
+            with self.subTest(url=url):
+                self.assertTrue(busca_livro._capa_permitida(url))
+
+    def test_host_fora_da_lista_continua_recusado(self):
+        self.assertFalse(busca_livro._capa_permitida("https://exemplo.com/capa.jpg"))
+        self.assertFalse(busca_livro._capa_permitida("http://i.discogs.com/capa.jpg"))

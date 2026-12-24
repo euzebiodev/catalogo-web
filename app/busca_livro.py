@@ -33,6 +33,13 @@ HOSTS_DE_CAPA = (
     "books.google.com",
     "books.googleusercontent.com",
     "covers.openlibrary.org",
+    # Discogs (vinis): imagens das releases.
+    "i.discogs.com",
+    "img.discogs.com",
+    # Mercado Livre (gibis e álbuns): fotos de anúncios e de produtos.
+    "http2.mlstatic.com",
+    # Panini Brasil (gibis e álbuns): fotos de produtos em /media/catalog/product/.
+    "panini.com.br",
 )
 
 
@@ -124,9 +131,9 @@ ESPECIFICACOES = {
                      "numero_musicas", "capa_url"],
         "pedido": ["titulo", "artista", "gravadora", "numero_catalogo"],
         "completar": ["gravadora", "ano_publicacao", "numero_catalogo", "numero_musicas", "capa_url"],
-        # "artista" é lido para identificar o disco, mas o formulário de vinil ainda não grava artistas.
-        "formulario": {"titulo": "titulo", "gravadora": "gravadora", "ano_publicacao": "ano_publicacao",
-                       "numero_catalogo": "numero_catalogo", "numero_musicas": "numero_musicas"},
+        "formulario": {"titulo": "titulo", "artistas": "artista", "gravadora": "gravadora",
+                       "ano_publicacao": "ano_publicacao", "numero_catalogo": "numero_catalogo",
+                       "numero_musicas": "numero_musicas"},
     },
     "album": {
         "item": "este álbum de figurinhas",

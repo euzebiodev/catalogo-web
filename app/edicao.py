@@ -106,6 +106,8 @@ CAMPOS = {
         "tabela": "lp_vinil",
         "campos": [
             Campo("titulo", "titulo", "texto", "Título", obrigatorio=True),
+            # Sem coluna própria: os artistas ficam na tabela lp_artista (ver _salvar_artistas).
+            Campo("artistas", None, "texto", "Artista(s)", tamanho=500),
             Campo("generos", None, "texto", "Gêneros", tamanho=500),
             Campo("gravadora", "gravadora_id", "referencia", "Gravadora", tabela_ref="gravadora"),
             _ESTANTE,
@@ -176,6 +178,11 @@ def _sql_leitura(tipo):
             colunas.append(
                 "(SELECT string_agg(p.nome, ', ' ORDER BY p.nome) FROM livro_autor la "
                 "JOIN pessoa p ON p.id = la.pessoa_id WHERE la.livro_id = t.id) AS " + c.chave
+            )
+        elif c.chave == "artistas":
+            colunas.append(
+                "(SELECT string_agg(p.nome, ', ' ORDER BY p.nome) FROM lp_artista la "
+                "JOIN pessoa p ON p.id = la.pessoa_id WHERE la.lp_id = t.id) AS " + c.chave
             )
         elif c.chave == "generos":
             ligacao, coluna_item = LIGACAO_GENERO[tipo]
@@ -365,6 +372,8 @@ def criar(app, tipo, codigo, valores):
 def _depois_de_gravar(conn, tipo, item_id, valores):
     if "autores" in valores:
         _salvar_autores(conn, item_id, valores["autores"])
+    if "artistas" in valores and tipo == "vinil":
+        _salvar_artistas(conn, item_id, valores["artistas"])
     if "generos" in valores and tipo in LIGACAO_GENERO:
         _salvar_generos(conn, tipo, item_id, valores["generos"])
     if tipo == "album":
@@ -536,23 +545,30 @@ def _salvar_generos(conn, tipo, item_id, texto):
 
 
 def _salvar_autores(conn, livro_id, texto):
-    """Substitui os autores do livro pelos nomes informados, separados por vírgula.
+    """Substitui os autores do livro pelos nomes informados, separados por vírgula."""
+    _salvar_pessoas(conn, "livro_autor", "livro_id", livro_id, texto)
 
-    Nome que ainda não existe é cadastrado em pessoa.
-    """
+
+def _salvar_artistas(conn, lp_id, texto):
+    """Substitui os artistas do vinil pelos nomes informados, separados por vírgula."""
+    _salvar_pessoas(conn, "lp_artista", "lp_id", lp_id, texto)
+
+
+def _salvar_pessoas(conn, ligacao, coluna_item, item_id, texto):
+    """Troca as pessoas ligadas ao item. Nome que ainda não existe é cadastrado em pessoa."""
     nomes = []
     for nome in (texto or "").split(","):
         nome = nome.strip()
         if nome and nome not in nomes:
             nomes.append(nome)
-    conn.execute("DELETE FROM livro_autor WHERE livro_id = %s", (livro_id,))
+    conn.execute(f"DELETE FROM {ligacao} WHERE {coluna_item} = %s", (item_id,))
     for nome in nomes:
         pessoa = conn.execute("SELECT id FROM pessoa WHERE nome = %s", (nome,)).fetchone()
         if pessoa is None:
             pessoa = conn.execute("INSERT INTO pessoa (nome) VALUES (%s) RETURNING id", (nome,)).fetchone()
         conn.execute(
-            "INSERT INTO livro_autor (livro_id, pessoa_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-            (livro_id, pessoa["id"]),
+            f"INSERT INTO {ligacao} ({coluna_item}, pessoa_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (item_id, pessoa["id"]),
         )
 
 
