@@ -63,3 +63,18 @@ class RecusaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReduzirTest(unittest.TestCase):
+    def test_foto_grande_e_reduzida_para_leitura(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (3468, 4624), (200, 200, 200)).save(buffer, format="JPEG", quality=95)
+        saida = imagem.reduzir(buffer.getvalue())
+        imagem_saida = Image.open(io.BytesIO(saida))
+        self.assertEqual(imagem_saida.format, "JPEG")
+        self.assertLessEqual(max(imagem_saida.size), 1600)
+        self.assertLess(len(saida), len(buffer.getvalue()))
+
+    def test_foto_pequena_passa_sem_mudanca(self):
+        dados = gerar("JPEG")
+        self.assertEqual(imagem.reduzir(dados), dados)

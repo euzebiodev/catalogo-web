@@ -361,7 +361,7 @@ def identificar_novo(tipo):
     fotos = []
     for arquivo in request.files.getlist("fotos")[: busca_livro.MAX_FOTOS]:
         try:
-            fotos.append(imagem.normalizar(arquivo.read())[0])
+            fotos.append(imagem.reduzir(imagem.normalizar(arquivo.read())[0]))
         except ValueError as falha:
             return jsonify(erro=f"Foto: {falha}"), 400
 
