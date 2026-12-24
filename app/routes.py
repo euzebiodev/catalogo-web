@@ -292,6 +292,8 @@ def _pagina_novo(tipo, codigo, valores, erros, capa_url=""):
         campos=edicao.campos_formulario(tipo),
         valores=valores,
         erros=erros,
+        # Campo do formulário -> chave do JSON da busca por foto, para preencher o formulário.
+        mapa_foto=busca_livro.ESPECIFICACOES[tipo]["formulario"],
     )
 
 
@@ -351,8 +353,8 @@ def novo(tipo):
 @bp.post("/<tipo>/novo/identificar")
 @auth.exige_login
 def identificar_novo(tipo):
-    """Lê as fotos do livro com a DeepSeek e procura o livro nas fontes. Só para livros."""
-    if tipo != "livros":
+    """Lê as fotos do item com a DeepSeek e pesquisa o item na web. Vale para todos os tipos."""
+    if tipo not in catalogo.TIPOS:
         abort(404)
     auth.conferir_csrf()
 
@@ -365,7 +367,7 @@ def identificar_novo(tipo):
 
     chave = current_app.config.get("DEEPSEEK_API_KEY")
     try:
-        lidos = busca_livro.ler_fotos(chave, fotos)
+        lidos = busca_livro.ler_fotos(chave, fotos, tipo)
     except busca_livro.BuscaIndisponivel as falha:
         return jsonify(erro=str(falha)), 503
 
@@ -373,18 +375,20 @@ def identificar_novo(tipo):
     # Se ela falhar, o cadastro segue só com os dados da foto.
     aviso = None
     try:
-        encontrado, links = busca_livro.pesquisar_na_web(chave, lidos)
-        lidos = busca_livro.completar_com_pesquisa(lidos, encontrado)
+        encontrado, links = busca_livro.pesquisar_na_web(chave, lidos, tipo)
+        lidos = busca_livro.completar_com_pesquisa(lidos, encontrado, tipo)
         lidos["fontes"] = links
     except busca_livro.BuscaIndisponivel as falha:
-        aviso = f"Não consegui pesquisar o livro na web: {falha}"
+        aviso = f"Não consegui pesquisar o item na web: {falha}"
         lidos["fontes"] = []
 
-    try:
-        candidatos = busca_livro.buscar_fontes(lidos)
-    except busca_livro.BuscaIndisponivel as falha:
-        candidatos = []
-        aviso = aviso or str(falha)
+    # As fontes de capa e de dados por ISBN (Google Books, Open Library, Amazon) são só de livros.
+    candidatos = []
+    if tipo == "livros":
+        try:
+            candidatos = busca_livro.buscar_fontes(lidos)
+        except busca_livro.BuscaIndisponivel as falha:
+            aviso = aviso or str(falha)
     return jsonify(lidos=lidos, candidatos=candidatos, aviso=aviso)
 
 

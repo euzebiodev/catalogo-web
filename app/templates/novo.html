@@ -21,7 +21,6 @@
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <input type="hidden" name="capa_url" id="campo-capa-url" value="{{ capa_url }}">
     <input type="hidden" name="capa_fonte_sugerida" id="campo-capa-fonte" value="">
-    {% if tipo == 'livros' %}
     <section class="busca-foto" id="busca-foto" data-url="{{ url_for('catalogo.identificar_novo', tipo=tipo) }}">
       <div>
         <strong>Cadastrar pela foto</strong>
@@ -49,7 +48,6 @@
       <p class="detalhe-fonte">Escolha a capa:</p>
       <ul class="candidatos" id="candidatos"></ul>
     </section>
-    {% endif %}
     <section class="editar-capa">
       <div class="editar-capa-imagem">
         <div class="sem-capa" id="previa-capa-vazia">Sem capa</div>
@@ -178,11 +176,8 @@
     const lista = document.getElementById("candidatos");
     const formulario = secao.closest("form");
     let ocupado = false;
-    // Campo do formulário -> campo do JSON da busca (o formulário usa "autores" e "lingua").
-    const campos = {
-      titulo: "titulo", autores: "autor", editora: "editora", ano_publicacao: "ano_publicacao",
-      paginas: "paginas", isbn10: "isbn10", isbn13: "isbn13", lingua: "idioma", sinopse: "sinopse"
-    };
+    // Campo do formulário -> chave do JSON da busca, conforme o tipo (vem de busca_livro.ESPECIFICACOES).
+    const campos = {{ mapa_foto|tojson }};
 
     // Ao escolher a foto (OK no seletor ou na câmera), a busca começa sem outro clique.
     entradas.forEach((entrada) => entrada.addEventListener("change", () => {
@@ -256,7 +251,12 @@
       Object.entries(campos).forEach(([campoForm, chave]) => {
         const valor = dados[chave];
         const elemento = formulario.elements[campoForm];
-        if (valor && elemento) elemento.value = valor;
+        if (!elemento) return;
+        if (elemento.type === "checkbox") {
+          if (valor === true) elemento.checked = true;
+        } else if (valor) {
+          elemento.value = valor;
+        }
       });
     }
 
@@ -349,7 +349,7 @@
         }
         const lido = resultado.lidos || {};
         if (!lido.titulo) {
-          status.textContent = "Não consegui identificar o livro. Tente outra foto, com o título visível.";
+          status.textContent = "Não consegui identificar o item. Tente outra foto, com o título visível.";
           return;
         }
         preencherCampos(lido);

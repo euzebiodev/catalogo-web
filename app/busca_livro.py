@@ -75,18 +75,89 @@ def _so_digitos(valor):
 
 # ---------- DeepSeek: leitura das fotos ----------
 
-PROMPT_LEITURA = (
-    "Você recebe fotos de um livro (capa, contracapa, lombada ou ficha catalográfica). "
-    "Responda somente um objeto JSON com estas chaves: titulo, subtitulo, autor, editora, "
-    "ano_publicacao, paginas, isbn13, isbn10, idioma, sinopse, capa_eh_foto. "
-    "Leia o que aparece nas fotos. Se você reconhecer o livro com segurança, complete os campos "
-    "que faltam (ISBN, editora, ano, páginas, sinopse) com o que você sabe sobre ele. "
-    "Use null quando não souber, e nunca invente um ISBN. "
-    "capa_eh_foto é true se uma das fotos mostra a capa frontal do livro, para usar a foto como capa; "
-    "false se a foto for só lombada, contracapa ou ficha. "
-    "ano_publicacao e paginas são números inteiros. sinopse é um resumo curto em português. "
-    "idioma é o nome do idioma em português, como 'Português' ou 'Inglês'."
-)
+# Por tipo de item: o que ler na foto, o que pesquisar na web, como o item é citado no texto
+# e quais campos do formulário recebem cada chave do JSON (formulário -> chave do JSON).
+CHAVES_INTEIRAS = {
+    "ano_publicacao", "paginas", "numero_serie", "numero_edicao",
+    "numero_musicas", "numero_figurinhas", "copa_ano",
+}
+CHAVES_SIM_NAO = {"capa_eh_foto", "serie"}
+CHAVES_ISBN = {"isbn10", "isbn13"}
+
+ESPECIFICACOES = {
+    "livros": {
+        "item": "este livro",
+        "descricao": "um livro (capa, contracapa, lombada ou ficha catalográfica)",
+        "leitura": ["titulo", "subtitulo", "autor", "editora", "ano_publicacao", "paginas",
+                    "isbn13", "isbn10", "idioma", "sinopse", "capa_eh_foto"],
+        "pesquisa": ["titulo", "autor", "editora", "ano_publicacao", "paginas", "isbn13",
+                     "isbn10", "idioma", "sinopse", "capa_url"],
+        "pedido": ["titulo", "autor", "editora", "isbn13", "isbn10"],
+        "completar": ["autor", "editora", "ano_publicacao", "paginas", "idioma", "sinopse", "capa_url"],
+        "formulario": {"titulo": "titulo", "autores": "autor", "editora": "editora",
+                       "ano_publicacao": "ano_publicacao", "paginas": "paginas", "isbn10": "isbn10",
+                       "isbn13": "isbn13", "lingua": "idioma", "sinopse": "sinopse"},
+    },
+    "gibis": {
+        "item": "este gibi",
+        "descricao": "uma revista em quadrinhos ou gibi (capa, contracapa ou ficha técnica)",
+        "fontes": "Procure primeiro na Amazon Brasil (amazon.com.br) e depois na Panini Brasil e no Mercado Livre.",
+        "leitura": ["titulo", "editora", "ano_publicacao", "paginas", "isbn13", "isbn10",
+                    "nome_serie", "numero_serie", "numero_edicao", "sinopse", "capa_eh_foto"],
+        "pesquisa": ["titulo", "editora", "ano_publicacao", "paginas", "isbn13", "isbn10",
+                     "nome_serie", "numero_serie", "numero_edicao", "sinopse", "capa_url"],
+        "pedido": ["titulo", "editora", "nome_serie", "numero_edicao", "isbn13", "isbn10"],
+        "completar": ["editora", "ano_publicacao", "paginas", "nome_serie", "numero_serie",
+                      "numero_edicao", "sinopse", "capa_url"],
+        "formulario": {"titulo": "titulo", "editora": "editora", "ano_publicacao": "ano_publicacao",
+                       "paginas": "paginas", "isbn10": "isbn10", "isbn13": "isbn13", "sinopse": "sinopse",
+                       "serie": "serie", "nome_serie": "nome_serie", "numero_serie": "numero_serie",
+                       "numero_edicao": "numero_edicao"},
+    },
+    "vinil": {
+        "item": "este disco de vinil",
+        "descricao": "um disco de vinil (capa, contracapa ou etiqueta do disco)",
+        "fontes": "Procure primeiro no Discogs e depois na Amazon Brasil (amazon.com.br).",
+        "leitura": ["titulo", "artista", "gravadora", "ano_publicacao", "numero_catalogo",
+                    "numero_musicas", "capa_eh_foto"],
+        "pesquisa": ["titulo", "artista", "gravadora", "ano_publicacao", "numero_catalogo",
+                     "numero_musicas", "capa_url"],
+        "pedido": ["titulo", "artista", "gravadora", "numero_catalogo"],
+        "completar": ["gravadora", "ano_publicacao", "numero_catalogo", "numero_musicas", "capa_url"],
+        # "artista" é lido para identificar o disco, mas o formulário de vinil ainda não grava artistas.
+        "formulario": {"titulo": "titulo", "gravadora": "gravadora", "ano_publicacao": "ano_publicacao",
+                       "numero_catalogo": "numero_catalogo", "numero_musicas": "numero_musicas"},
+    },
+    "album": {
+        "item": "este álbum de figurinhas",
+        "descricao": "um álbum de figurinhas (capa ou páginas)",
+        "fontes": "Procure primeiro no site da Panini Brasil e depois na Amazon Brasil (amazon.com.br) e no Mercado Livre.",
+        "leitura": ["titulo", "editora", "ano_publicacao", "numero_figurinhas", "copa_ano", "capa_eh_foto"],
+        "pesquisa": ["titulo", "editora", "ano_publicacao", "numero_figurinhas", "copa_ano", "capa_url"],
+        "pedido": ["titulo", "editora", "ano_publicacao", "copa_ano"],
+        "completar": ["editora", "ano_publicacao", "numero_figurinhas", "copa_ano", "capa_url"],
+        "formulario": {"titulo": "titulo", "editora": "editora", "ano_publicacao": "ano_publicacao",
+                       "numero_figurinhas": "numero_figurinhas", "copa_ano": "copa_ano"},
+    },
+}
+
+
+def _prompt_leitura(tipo):
+    especificacao = ESPECIFICACOES[tipo]
+    chaves = ", ".join(especificacao["leitura"])
+    return (
+        f"Você recebe fotos de {especificacao['descricao']}. "
+        f"Responda somente um objeto JSON com estas chaves: {chaves}. "
+        "Leia o que aparece nas fotos. Se você reconhecer o item com segurança, complete os campos "
+        "que faltam com o que sabe sobre ele. Use null quando não souber, e nunca invente número ou ISBN. "
+        "capa_eh_foto é true se uma das fotos mostra a capa frontal, para usar a foto como capa; "
+        "false se for só lombada, contracapa ou ficha. "
+        "Ano, páginas, números e copa_ano são inteiros. sinopse é um resumo curto em português. "
+        "idioma é o nome do idioma em português, como 'Português' ou 'Inglês'."
+    )
+
+
+PROMPT_LEITURA = _prompt_leitura("livros")
 
 
 def _data_url(dados):
@@ -95,14 +166,46 @@ def _data_url(dados):
     return f"data:{mime};base64,{base64.b64encode(dados).decode('ascii')}"
 
 
-def ler_fotos(chave_api, fotos):
-    """Manda as fotos para a DeepSeek e devolve o dicionário com os dados lidos."""
+def _limpar(chave, valor):
+    if chave in CHAVES_SIM_NAO:
+        return valor is True
+    if chave in CHAVES_INTEIRAS:
+        return _inteiro_ou_none(valor)
+    if chave in CHAVES_ISBN:
+        return _so_digitos(_texto_ou_none(valor))
+    return _texto_ou_none(valor)
+
+
+def _derivados(tipo, dados):
+    """Campos que vêm de outros: o gibi fica marcado como série quando a leitura trouxe o nome da série."""
+    if "serie" in ESPECIFICACOES[tipo]["formulario"]:
+        dados["serie"] = True if dados.get("nome_serie") else None
+    return dados
+
+
+def _normalizar(tipo, dados, chaves):
+    """Limpa o JSON da leitura: junta título e subtítulo e converte cada campo para o tipo certo."""
+    resultado = {}
+    for chave in chaves:
+        if chave == "subtitulo":
+            continue
+        if chave == "titulo":
+            titulo = _texto_ou_none(dados.get("titulo"))
+            subtitulo = _texto_ou_none(dados.get("subtitulo"))
+            resultado[chave] = f"{titulo}: {subtitulo}" if titulo and subtitulo else titulo
+        else:
+            resultado[chave] = _limpar(chave, dados.get(chave))
+    return _derivados(tipo, resultado)
+
+
+def ler_fotos(chave_api, fotos, tipo="livros"):
+    """Manda as fotos para a DeepSeek e devolve o dicionário com os dados lidos do item (do tipo indicado)."""
     if not chave_api:
         raise BuscaIndisponivel("A busca por foto não está configurada (falta DEEPSEEK_API_KEY).")
     if not fotos:
         raise BuscaIndisponivel("Envie pelo menos uma foto.")
 
-    conteudo = [{"type": "text", "text": PROMPT_LEITURA + " Responda em JSON."}]
+    conteudo = [{"type": "text", "text": _prompt_leitura(tipo) + " Responda em JSON."}]
     for dados in fotos:
         conteudo.append({"type": "image_url", "image_url": {"url": _data_url(dados), "detail": "high"}})
 
@@ -128,20 +231,7 @@ def ler_fotos(chave_api, fotos):
         # A API troca JSON inválido por espaços; tratamos como leitura vazia.
         raise BuscaIndisponivel("Não consegui ler os dados da foto. Tente outra foto, mais nítida.") from falha
 
-    titulo = _texto_ou_none(dados.get("titulo"))
-    subtitulo = _texto_ou_none(dados.get("subtitulo"))
-    return {
-        "titulo": f"{titulo}: {subtitulo}" if titulo and subtitulo else titulo,
-        "autor": _texto_ou_none(dados.get("autor")),
-        "editora": _texto_ou_none(dados.get("editora")),
-        "ano_publicacao": _inteiro_ou_none(dados.get("ano_publicacao")),
-        "paginas": _inteiro_ou_none(dados.get("paginas")),
-        "isbn13": _so_digitos(_texto_ou_none(dados.get("isbn13"))),
-        "isbn10": _so_digitos(_texto_ou_none(dados.get("isbn10"))),
-        "idioma": _texto_ou_none(dados.get("idioma")),
-        "sinopse": _texto_ou_none(dados.get("sinopse")),
-        "capa_eh_foto": dados.get("capa_eh_foto") is True,
-    }
+    return _normalizar(tipo, dados, ESPECIFICACOES[tipo]["leitura"])
 
 
 # ---------- DeepSeek: pesquisa na web para completar os dados ----------
@@ -186,22 +276,37 @@ def _juntar_links(valor, links):
         links.append(url)
 
 
-def pesquisar_na_web(chave_api, lido):
-    """Pede à DeepSeek, com a busca na web ligada, os dados do livro. Devolve (dados, links consultados)."""
+def _instrucao_pesquisa(tipo):
+    if tipo == "livros":
+        return INSTRUCAO_PESQUISA
+    especificacao = ESPECIFICACOES[tipo]
+    return (
+        f"Você pesquisa dados de {especificacao['descricao']} na internet, usando a busca na web. "
+        f"{especificacao['fontes']} "
+        "Responda somente um objeto JSON com estas chaves: "
+        f"{', '.join(especificacao['pesquisa'])}. "
+        "Use null quando não encontrar. Não invente. Números são inteiros. "
+        "capa_url é o endereço da imagem da capa, só se você encontrar esse endereço."
+    )
+
+
+def pesquisar_na_web(chave_api, lido, tipo="livros"):
+    """Pede à DeepSeek, com a busca na web ligada, os dados do item. Devolve (dados, links consultados)."""
     if not chave_api:
         raise BuscaIndisponivel("A busca por foto não está configurada (falta DEEPSEEK_API_KEY).")
-    pedido_livro = {k: lido.get(k) for k in ("titulo", "autor", "editora", "isbn13", "isbn10")}
+    especificacao = ESPECIFICACOES[tipo]
+    pedido_item = {k: lido.get(k) for k in especificacao["pedido"]}
     corpo = {
         "model": PESQUISA_MODELO,
         "tools": [{"type": "deepseek_web_search"}],
         "thinking": {"type": "disabled"},
         "temperature": 0,
         "messages": [
-            {"role": "system", "content": INSTRUCAO_PESQUISA},
+            {"role": "system", "content": _instrucao_pesquisa(tipo)},
             {
                 "role": "user",
                 "content": (
-                    "Pesquise este livro: " + json.dumps(pedido_livro, ensure_ascii=False)
+                    f"Pesquise {especificacao['item']}: " + json.dumps(pedido_item, ensure_ascii=False)
                     + ". Complete os campos que estão null."
                 ),
             },
@@ -237,21 +342,21 @@ def _isbn_valido(valor, tamanho):
     return numero if numero and len(numero) == tamanho else None
 
 
-def completar_com_pesquisa(lido, encontrado):
+def completar_com_pesquisa(lido, encontrado, tipo="livros"):
     """Preenche com a pesquisa os campos que a leitura da foto deixou null. O que a foto já trouxe fica."""
+    especificacao = ESPECIFICACOES[tipo]
     completo = dict(lido)
-    for campo in ("autor", "editora", "ano_publicacao", "paginas", "idioma", "sinopse", "capa_url"):
+    for campo in especificacao["completar"]:
         valor = encontrado.get(campo)
         if campo == "capa_url" and not _capa_permitida(valor):
             # A DeepSeek pode devolver um endereço de site que não é de capa. Só usamos os hosts permitidos.
             continue
         if completo.get(campo) is None and valor not in (None, ""):
             completo[campo] = valor
-    if completo.get("isbn13") is None:
-        completo["isbn13"] = _isbn_valido(encontrado.get("isbn13"), 13)
-    if completo.get("isbn10") is None:
-        completo["isbn10"] = _isbn_valido(encontrado.get("isbn10"), 10)
-    return completo
+    for campo, tamanho in (("isbn13", 13), ("isbn10", 10)):
+        if campo in especificacao["leitura"] and completo.get(campo) is None:
+            completo[campo] = _isbn_valido(encontrado.get(campo), tamanho)
+    return _derivados(tipo, completo)
 
 
 # ---------- Fontes ----------
