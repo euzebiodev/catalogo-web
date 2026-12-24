@@ -220,7 +220,7 @@ def ler_fotos(chave_api, fotos, tipo="livros"):
         "model": DEEPSEEK_MODELO,
         "messages": [{"role": "user", "content": conteudo}],
         "response_format": {"type": "json_object"},
-        "max_tokens": 1500,
+        "max_tokens": 6000,  # o modelo raciocina antes de responder; 1500 zerava o texto
         "temperature": 0,
     }
     pedido = _pedido(DEEPSEEK_URL, corpo, {"Authorization": f"Bearer {chave_api}"})
